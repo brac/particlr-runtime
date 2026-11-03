@@ -188,8 +188,9 @@ const cTrail = (v: unknown): unknown =>
   v === null
     ? null
     : map(v, (o) => {
-        // schemaVersion 9 (RIBBON_INHERIT_PLAN R1): mode is the FIRST key in trail.
-        const t = orderKeys(o, ["mode", "maxPoints", "minVertexDistance", "width", "color"]);
+        // schemaVersion 9 (RIBBON_INHERIT_PLAN R1): mode is the FIRST key in trail;
+        // schemaVersion 13 (PIXEL_TRAILS): style follows mode, colorMode follows color.
+        const t = orderKeys(o, ["mode", "style", "maxPoints", "minVertexDistance", "width", "color", "colorMode"]);
         t.width = cTrack(t.width);
         t.color = t.color === null ? null : cGradient(t.color);
         return t;

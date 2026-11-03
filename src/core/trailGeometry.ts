@@ -87,11 +87,20 @@ const GRAD: RGBA = { r: 0, g: 0, b: 0, a: 0 };
  * segments (NO mitering). `tTrail = k/(len−1)` runs 0 at the head to 1 at the tail;
  * `width` is evaluated at tTrail. Vertex RGBA: with `colorTrack` non-null it is the
  * gradient at tTrail (its rgb AND a) with the alpha scaled by the point's particle
- * alpha (OCA[k]); with `colorTrack` null it is the point's particle RGBA. Writes
+ * alpha (OCA[k]), and with `multiply` (colorMode, v13) its rgb is also scaled by the
+ * point's particle rgb; with `colorTrack` null it is the point's particle RGBA. Writes
  * (len−1)·6 indices; returns the new vertex count (the caller advances ic). Assumes
  * len ≥ 2.
  */
-function emitStrip(out: TrailGeometry, vc: number, ic: number, len: number, width: ScalarTrack, colorTrack: GradientTrack | null): number {
+function emitStrip(
+  out: TrailGeometry,
+  vc: number,
+  ic: number,
+  len: number,
+  width: ScalarTrack,
+  colorTrack: GradientTrack | null,
+  multiply: boolean,
+): number {
   const pos = out.positions;
   const uv = out.uvs;
   const col = out.colors;
@@ -140,9 +149,17 @@ function emitStrip(out: TrailGeometry, vc: number, ic: number, len: number, widt
     let ca: number;
     if (colorTrack !== null) {
       evalGradient(colorTrack, tT, GRAD);
-      cr = GRAD.r;
-      cg = GRAD.g;
-      cb = GRAD.b;
+      if (multiply) {
+        // colorMode "multiply" (schemaVersion 13, PIXEL_TRAILS D1): gradient rgb x
+        // the point's particle rgb (already tinted); alpha exactly as replace.
+        cr = GRAD.r * OCR[j]!;
+        cg = GRAD.g * OCG[j]!;
+        cb = GRAD.b * OCB[j]!;
+      } else {
+        cr = GRAD.r;
+        cg = GRAD.g;
+        cb = GRAD.b;
+      }
       ca = GRAD.a * OCA[j]!;
     } else {
       cr = OCR[j]!;
@@ -206,6 +223,8 @@ export function computeTrailGeometry(ls: LayerSim, buf: LayerRenderBuffers, out:
     const mp = store.maxPoints;
     const width = trail.width;
     const colorTrack = trail.color;
+    // Absent colorMode = "replace" (the `mode !== "connect"` tolerance pattern).
+    const multiply = trail.colorMode === "multiply";
     const pts = store.pts;
     const count = p.count;
     for (let i = 0; i < count; i++) {
@@ -229,7 +248,7 @@ export function computeTrailGeometry(ls: LayerSim, buf: LayerRenderBuffers, out:
         OCB[j] = pb;
         OCA[j] = pa;
       }
-      vc = emitStrip(out, vc, ic, len, width, colorTrack);
+      vc = emitStrip(out, vc, ic, len, width, colorTrack, multiply);
       ic += (len - 1) * 6;
     }
   }
@@ -274,7 +293,7 @@ export function computeConnectGeometry(ls: LayerSim, buf: LayerRenderBuffers, ou
       OCB[k] = buf.b[i]!;
       OCA[k] = buf.a[i]!;
     }
-    vc = emitStrip(out, 0, 0, count, trail.width, trail.color);
+    vc = emitStrip(out, 0, 0, count, trail.width, trail.color, trail.colorMode === "multiply");
     ic = (count - 1) * 6;
   }
   out.vertexCount = vc;

@@ -456,6 +456,17 @@ export interface SubEmitterRef {
  * remain in the shape for round-trip simplicity — see FORMAT_SPEC). */
 export type TrailMode = "perParticle" | "connect";
 
+/** How a non-null `trail.color` combines with the particle colour (schemaVersion 13,
+ * PIXEL_TRAILS D1). `"replace"`: the gradient rgb replaces the particle rgb (the
+ * pre-v13 behaviour). `"multiply"`: gradient rgb x the particle's current rgb (which
+ * already carries tint and opacity). Alpha is gradient alpha x particle alpha in both. */
+export type TrailColorMode = "replace" | "multiply";
+
+/** How a trail is drawn (schemaVersion 13, PIXEL_TRAILS D2). `"ribbon"`: the
+ * polyline ribbon (pre-v13). `"stamps"`: one copy of the particle texture per
+ * stored point (drawing lands in 15b; documented-ignored in connect mode). */
+export type TrailStyle = "ribbon" | "stamps";
+
 /** Per-particle ribbon trail (schemaVersion 3). Polyline of the last
  * `maxPoints` positions; `width` over trail t (0 = head); `color` over trail
  * length (null = the particle's current color). */
@@ -465,10 +476,14 @@ export interface TrailConfig {
    * live particles (oldest→newest by stable spawn ordinal) and `maxPoints` /
    * `minVertexDistance` below are documented-ignored. */
   mode: TrailMode;
+  /** schemaVersion 13; the migration injects `"ribbon"`. Absent = `"ribbon"`. */
+  style?: TrailStyle;
   maxPoints: number;
   minVertexDistance: number;
   width: ScalarTrack;
   color: GradientTrack | null;
+  /** schemaVersion 13; the migration injects `"replace"`. Absent = `"replace"`. */
+  colorMode?: TrailColorMode;
 }
 
 /** The event that fires a sub-emitter (schemaVersion 3). */
@@ -629,7 +644,7 @@ export interface ColorParamDef {
 export type ParamDef = ScalarParamDef | ColorParamDef;
 
 export interface ParticleDoc {
-  schemaVersion: 12;
+  schemaVersion: 13;
   meta: ParticleMeta;
   duration: number;
   looping: boolean;
@@ -664,6 +679,8 @@ export const ARC_MODES: readonly ArcMode[] = ["random", "loop", "pingPong", "bur
 export const SUB_TRIGGERS: readonly SubTrigger[] = ["birth", "death", "collision"];
 export const ATTRACTOR_FALLOFFS: readonly AttractorFalloff[] = ["none", "linear", "smooth"];
 export const TRAIL_MODES: readonly TrailMode[] = ["perParticle", "connect"];
+export const TRAIL_COLOR_MODES: readonly TrailColorMode[] = ["replace", "multiply"];
+export const TRAIL_STYLES: readonly TrailStyle[] = ["ribbon", "stamps"];
 
 /** Ceiling on a burst's repeat `cycles` (schemaVersion 3). Mirrors the burst
  * `count` / `maxParticles` ceiling: the validator rejects a larger value and the
@@ -689,4 +706,4 @@ export const MAX_BURSTS = 32;
 export const MAX_TRACK_KEYS = 64;
 
 /** Current schema version this build understands. */
-export const CURRENT_SCHEMA_VERSION = 12;
+export const CURRENT_SCHEMA_VERSION = 13;

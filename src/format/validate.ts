@@ -18,8 +18,12 @@ import {
   POLYLINE_DIRECTIONS,
   SIM_SPACES,
   SUB_TRIGGERS,
+  TRAIL_COLOR_MODES,
   TRAIL_MODES,
+  TRAIL_STYLES,
   type ParticleDoc,
+  type TrailColorMode,
+  type TrailStyle,
 } from "./types.js";
 import { decodeBase64, IMAGE_DATA_URL_RE } from "./base64.js";
 
@@ -905,6 +909,17 @@ function checkTrail(ctx: Ctx, v: unknown, path: string): void {
     err(ctx, `${path}.minVertexDistance`, "minVertexDistance must be > 0");
   checkScalarTrackNoRange(ctx, v.width, `${path}.width`);
   if (v.color !== null) checkGradient(ctx, v.color, `${path}.color`);
+  // schemaVersion 13 (PIXEL_TRAILS D1/D2): colorMode / style, each tolerated when
+  // ABSENT (the default: "replace" / "ribbon", which the v12->v13 migration injects)
+  // and an E46 / E47 error when present with an unknown value.
+  if (v.colorMode !== undefined && !(isStr(v.colorMode) && TRAIL_COLOR_MODES.includes(v.colorMode as TrailColorMode)))
+    err(ctx, `${path}.colorMode`, 'colorMode must be "replace" or "multiply" (E46)', "bad-trail-color-mode");
+  if (v.style !== undefined && !(isStr(v.style) && TRAIL_STYLES.includes(v.style as TrailStyle)))
+    err(ctx, `${path}.style`, 'style must be "ribbon" or "stamps" (E47)', "bad-trail-style");
+  // D3: connect mode has no point history, so stamps are documented-ignored there
+  // (the E36 maxPoints precedent): a non-blocking warning, never an error.
+  else if (v.style === "stamps" && v.mode === "connect")
+    warn(ctx, `${path}.style`, 'style "stamps" is ignored in connect mode; the ribbon is drawn (E47)', "stamps-connect-ignored");
 }
 
 // Point attractor / vortex (schemaVersion 4). strength/tangential are

@@ -7,7 +7,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 12
+          "const": 13
         },
         "meta": {
           "$ref": "#/definitions/ParticleMeta"
@@ -1764,6 +1764,10 @@
           "$ref": "#/definitions/TrailMode",
           "description": "Trail topology (schemaVersion 9, RIBBON_INHERIT_PLAN R1); migration injects `\"perParticle\"`. In `\"connect\"` mode this layer emits ONE ribbon through all live particles (oldest→newest by stable spawn ordinal) and `maxPoints` / `minVertexDistance` below are documented-ignored."
         },
+        "style": {
+          "$ref": "#/definitions/TrailStyle",
+          "description": "schemaVersion 13; the migration injects `\"ribbon\"`. Absent = `\"ribbon\"`."
+        },
         "maxPoints": {
           "type": "number"
         },
@@ -1782,6 +1786,10 @@
               "type": "null"
             }
           ]
+        },
+        "colorMode": {
+          "$ref": "#/definitions/TrailColorMode",
+          "description": "schemaVersion 13; the migration injects `\"replace\"`. Absent = `\"replace\"`."
         }
       },
       "required": [
@@ -1800,6 +1808,22 @@
         "connect"
       ],
       "description": "Per-particle vs single-ribbon rendering of a layer's trail (schemaVersion 9, RIBBON_INHERIT_PLAN R1). `perParticle` = the pre-v9 behavior: each particle carries its own polyline of recent positions. `connect` = ONE ribbon threaded through ALL of the layer's currently-live particles, ordered oldest→newest by a stable per-particle spawn ordinal (a Shuriken-style connected ribbon / Effekseer track — energy beams, lightning, chains). In `connect` mode `maxPoints` and `minVertexDistance` are documented-IGNORED (no position history is kept; they remain in the shape for round-trip simplicity — see FORMAT_SPEC)."
+    },
+    "TrailStyle": {
+      "type": "string",
+      "enum": [
+        "ribbon",
+        "stamps"
+      ],
+      "description": "How a trail is drawn (schemaVersion 13, PIXEL_TRAILS D2). `\"ribbon\"`: the polyline ribbon (pre-v13). `\"stamps\"`: one copy of the particle texture per stored point (drawing lands in 15b; documented-ignored in connect mode)."
+    },
+    "TrailColorMode": {
+      "type": "string",
+      "enum": [
+        "replace",
+        "multiply"
+      ],
+      "description": "How a non-null `trail.color` combines with the particle colour (schemaVersion 13, PIXEL_TRAILS D1). `\"replace\"`: the gradient rgb replaces the particle rgb (the pre-v13 behaviour). `\"multiply\"`: gradient rgb x the particle's current rgb (which already carries tint and opacity). Alpha is gradient alpha x particle alpha in both."
     }
   }
 }

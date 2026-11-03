@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { createHash } from "node:crypto";
 import {
   LayerSim,
   Effect,
@@ -7,6 +8,7 @@ import {
   computeRenderState,
   makeTrailGeometry,
   computeConnectGeometry,
+  computeTrailGeometry,
   type Layer,
   type TrailConfig,
 } from "../../src/index.js";
@@ -223,5 +225,120 @@ describe("connect ribbon — determinism (v9 M1)", () => {
     expect(Array.from(geoA.colors.slice(0, geoA.vertexCount * 4))).toEqual(
       Array.from(geoB.colors.slice(0, geoB.vertexCount * 4)),
     );
+  });
+});
+
+// --- trail colorMode (schemaVersion 13, PIXEL_TRAILS D1) --------------------
+
+const WHITE_FADE: TrailConfig["color"] = { keys: [{ t: 0, r: 1, g: 1, b: 1, a: 1 }, { t: 1, r: 1, g: 1, b: 1, a: 0 }] };
+const ORANGE: TrailConfig["color"] = { keys: [{ t: 0, r: 1, g: 0.5, b: 0.25, a: 1 }, { t: 1, r: 0.5, g: 0.25, b: 0.75, a: 0.5 }] };
+
+/** A tinted, coloured, moving per-particle-trail effect stepped 30 frames; returns
+ * every layer's render buffer and trail geometry. `colorMode` undefined = a
+ * mode-less trail (the HEAD shape). */
+function trailScene(color: TrailConfig["color"], colorMode: "replace" | "multiply" | undefined, tint: boolean) {
+  const trail = { mode: "perParticle", maxPoints: 6, minVertexDistance: 1, width: constWidth(3), color } as TrailConfig;
+  if (colorMode !== undefined) (trail as { colorMode?: string }).colorMode = colorMode;
+  const layer = makeLayer({ trail, tintParam: tint ? "tint" : null });
+  layer.overLifetime.color = { keys: [{ t: 0, r: 0.8, g: 0.6, b: 0.4, a: 1 }, { t: 1, r: 0.5, g: 0.3, b: 0.2, a: 0.6 }] };
+  const params = tint ? [{ kind: "color" as const, name: "tint", default: { r: 1, g: 1, b: 1, a: 1 } }] : [];
+  const fx = new Effect(makeDoc({ layers: [layer], params }), { seed: 1337 });
+  if (tint) fx.setColorParam("tint", 0.5, 1, 0.25, 1);
+  for (let i = 0; i < 30; i++) fx.step(1 / 60);
+  const ls = fx.layers[0]!;
+  const buf = makeRenderBuffers(ls.pool.capacity);
+  computeRenderState(ls, buf);
+  const out = makeTrailGeometry(ls.pool.capacity, 6);
+  computeTrailGeometry(ls, buf, out);
+  return { ls, buf, out };
+}
+
+function geometryHash(out: ReturnType<typeof makeTrailGeometry>): string {
+  const h = createHash("sha256");
+  h.update(`${out.vertexCount}/${out.indexCount}`);
+  h.update(new Uint8Array(out.positions.buffer, 0, out.vertexCount * 8));
+  h.update(new Uint8Array(out.uvs.buffer, 0, out.vertexCount * 8));
+  h.update(new Uint8Array(out.colors.buffer, 0, out.vertexCount * 16));
+  h.update(new Uint8Array(out.indices.buffer, 0, out.indexCount * 4));
+  return h.digest("hex");
+}
+
+/** Vertex index range of particle `i`'s strip (strips are emitted in pool order). */
+function stripRanges(ls: LayerSim): { i: number; v0: number; len: number }[] {
+  const store = ls.pool.trail!;
+  const r: { i: number; v0: number; len: number }[] = [];
+  let v = 0;
+  for (let i = 0; i < ls.pool.count; i++) {
+    const len = store.len[i]!;
+    if (len < 2) continue;
+    r.push({ i, v0: v, len });
+    v += len * 2;
+  }
+  return r;
+}
+
+// Captured from HEAD 935493e (pre-colorMode emitStrip) by this same scene with a
+// mode-less trail; replace must stay bit-identical to it.
+const HEAD_REPLACE_HASH = "5e971d66ea04cebfbd1d3b64ac144374b2105be9136b8d9d0efdf7e4338c3d01";
+
+describe("trail colorMode (v13, D1)", () => {
+  it("multiply + white alpha 1→0: every vertex rgb equals the particle's tinted rgb; alpha falls", () => {
+    const { ls, buf, out } = trailScene(WHITE_FADE, "multiply", true);
+    const strips = stripRanges(ls);
+    expect(strips.length).toBeGreaterThan(0);
+    const c = out.colors;
+    for (const s of strips) {
+      for (let k = 0; k < s.len * 2; k++) {
+        const v = (s.v0 + k) * 4;
+        expect(c[v]).toBe(buf.r[s.i]);
+        expect(c[v + 1]).toBe(buf.g[s.i]);
+        expect(c[v + 2]).toBe(buf.b[s.i]);
+      }
+      // alpha: head = particle alpha, tail = 0, monotonically falling.
+      expect(c[s.v0 * 4 + 3]).toBe(buf.a[s.i]);
+      expect(c[(s.v0 + s.len * 2 - 1) * 4 + 3]).toBe(0);
+      for (let j = 1; j < s.len; j++) expect(c[(s.v0 + j * 2) * 4 + 3]!).toBeLessThan(c[(s.v0 + (j - 1) * 2) * 4 + 3]!);
+    }
+    // The tint really is in play: the tinted red differs from the untinted run's.
+    const untinted = trailScene(WHITE_FADE, "multiply", false);
+    expect(untinted.buf.r[0]).not.toBe(buf.r[0]);
+  });
+
+  it("multiply + coloured gradient: vertex rgb is gradient rgb × particle rgb", () => {
+    const { ls, buf, out } = trailScene(ORANGE, "multiply", true);
+    const strips = stripRanges(ls);
+    expect(strips.length).toBeGreaterThan(0);
+    const s = strips[0]!;
+    const c = out.colors;
+    // head vertex (t = 0): gradient (1, 0.5, 0.25); tail vertex (t = 1): (0.5, 0.25, 0.75).
+    const head = s.v0 * 4;
+    expect(c[head]).toBe(Math.fround(1 * buf.r[s.i]!));
+    expect(c[head + 1]).toBe(Math.fround(0.5 * buf.g[s.i]!));
+    expect(c[head + 2]).toBe(Math.fround(0.25 * buf.b[s.i]!));
+    const tail = (s.v0 + s.len * 2 - 1) * 4;
+    expect(c[tail]).toBe(Math.fround(0.5 * buf.r[s.i]!));
+    expect(c[tail + 1]).toBe(Math.fround(0.25 * buf.g[s.i]!));
+    expect(c[tail + 2]).toBe(Math.fround(0.75 * buf.b[s.i]!));
+    expect(c[tail + 3]).toBe(Math.fround(0.5 * buf.a[s.i]!));
+  });
+
+  it("replace (explicit or absent) is bit-identical to HEAD's emitStrip output", () => {
+    const absent = trailScene(ORANGE, undefined, true).out;
+    const replace = trailScene(ORANGE, "replace", true).out;
+    expect(absent.vertexCount).toBeGreaterThan(0);
+    expect(geometryHash(absent)).toBe(HEAD_REPLACE_HASH);
+    expect(geometryHash(replace)).toBe(HEAD_REPLACE_HASH);
+  });
+
+  it("multiply reaches connect mode too", () => {
+    const { ls, buf, out } = connectSim(connectTrail({ color: WHITE_FADE, colorMode: "multiply" } as Partial<TrailConfig>));
+    spawnAt(ls, [0, 10, 20]);
+    computeRenderState(ls, buf);
+    computeConnectGeometry(ls, buf, out);
+    expect(out.vertexCount).toBe(6);
+    // newest particle (slot 2) is the head; its rgb is inherited.
+    expect(out.colors[0]).toBe(buf.r[2]);
+    expect(out.colors[1]).toBe(buf.g[2]);
+    expect(out.colors[2]).toBe(buf.b[2]);
   });
 });

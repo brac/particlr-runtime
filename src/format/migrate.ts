@@ -177,7 +177,28 @@ export const MIGRATIONS: Record<number, (doc: any) => any> = {
     schemaVersion: 12,
     layers: Array.isArray(doc.layers) ? doc.layers.map(migrateLayer11to12) : doc.layers,
   }),
+  // v12 -> v13: trail colorMode + style (PIXEL_TRAILS D4). Every NON-NULL trail gains
+  // `colorMode: "replace"` and `style: "ribbon"` (spread-defaults-FIRST, the v8->v9
+  // `mode` precedent, so a forward-written value survives). Both defaults are the
+  // pre-v13 behaviour (the core treats absent as replace/ribbon too), so a migrated
+  // v12 document produces a byte-identical PRNG stream, pool state, stateHash, frames
+  // and render as v12 — zero golden churn. E11 now refuses v14. Pinned by the
+  // migration-inertness test (pixeltrails-schema.test.ts).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  12: (doc: any) => ({
+    ...doc,
+    schemaVersion: 13,
+    layers: Array.isArray(doc.layers) ? doc.layers.map(migrateLayer12to13) : doc.layers,
+  }),
 };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function migrateLayer12to13(l: any): any {
+  if (l === null || typeof l !== "object") return l;
+  // trail is `TrailConfig | null`: only a non-null object gains the defaults.
+  if (!l.trail || typeof l.trail !== "object") return l;
+  return { ...l, trail: { colorMode: "replace", style: "ribbon", ...l.trail } };
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function migrateLayer11to12(l: any): any {
