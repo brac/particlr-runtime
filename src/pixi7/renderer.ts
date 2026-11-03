@@ -35,7 +35,7 @@ import type { BlendMode, BuiltinTextureId, Flipbook, ParticleDoc } from "../form
 import { BUILTIN_TEXTURE_IDS } from "../format/types.js";
 import { decodeBase64, IMAGE_DATA_URL_RE } from "../format/base64.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
-import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometry } from "../core/trailGeometry.js";
+import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
 // texgen/index.ts has zero pixi imports and is SHARED as-is with the v8 adapter
 // (never copied — Codebase facts, PIXI7_PLAN). We import the pure pixel-math
@@ -320,8 +320,8 @@ export class PixiParticleRenderer {
         // Connect mode (v9): ONE ribbon of up to `max` points (verts = max·2,
         // segs = max−1) — makeTrailGeometry(1, max). Per-particle: `max` ribbons of
         // `maxPoints`. Same mesh/GL path either way (R5); sync() picks the builder.
-        const geom =
-          layer.trail.mode === "connect" ? makeTrailGeometry(1, max) : makeTrailGeometry(max, layer.trail.maxPoints);
+        // Stamps (v13) size 4 verts per stored point (makeTrailGeometryFor).
+        const geom = makeTrailGeometryFor(layer.trail, max);
         trail = makeTrailView(geom, tex, blendOf(layer.blend));
         this.container.addChild(trail.mesh);
       }

@@ -20,7 +20,7 @@ import {
 import type { Flipbook, ParticleDoc } from "../format/types.js";
 import { BUILTIN_TEXTURE_IDS, type BuiltinTextureId } from "../format/types.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
-import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometry } from "../core/trailGeometry.js";
+import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
 import { makeSpriteMaterial } from "./materials.js";
 import { makeDissolveMaterial } from "./dissolveMaterial.js";
@@ -171,9 +171,8 @@ export class ThreeParticleRenderer {
       let trail: ThreeTrailView | null = null;
       if (layer.trail !== null) {
         // Connect mode: ONE ribbon of up to `max` points — makeTrailGeometry(1, max).
-        // Per-particle: `max` ribbons of `maxPoints`.
-        const trailGeom =
-          layer.trail.mode === "connect" ? makeTrailGeometry(1, max) : makeTrailGeometry(max, layer.trail.maxPoints);
+        // Per-particle: `max` ribbons of `maxPoints`, or stamps (v13) at 4 verts per point.
+        const trailGeom = makeTrailGeometryFor(layer.trail, max);
         trail = makeTrailView(trailGeom, tex, layer.blend);
         trail.mesh.userData.particlrLayer = layerIndex;
         this.root.add(trail.mesh);

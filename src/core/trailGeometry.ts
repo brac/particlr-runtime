@@ -10,12 +10,13 @@
 // tiling, mitered joins, linger after death, per-vertex width randomness.
 import type { LayerSim } from "./layerSim.js";
 import type { LayerRenderBuffers } from "./render.js";
-import type { ScalarTrack, GradientTrack } from "../format/types.js";
+import type { ScalarTrack, GradientTrack, TrailConfig } from "../format/types.js";
 import { evalScalarTrack, evalGradient, type RGBA } from "./tracks.js";
 
 // Guards normal/tangent normalization against a near-zero segment (the head-to-
 // first-recorded segment can be tiny even though minVertexDistance gates pushes).
 const EPS = 1e-6;
+const DEG2RAD = Math.PI / 180;
 
 export interface TrailGeometry {
   /** 2 floats per vertex (x, y in the layer's sim frame). */
@@ -50,6 +51,18 @@ export function makeTrailGeometry(capacity: number, maxPoints: number): TrailGeo
   };
 }
 
+/** Size a layer's trail geometry from its trail config (the one sizing rule every
+ * adapter and the MCP rasterizer share). Connect: ONE ribbon of up to `capacity`
+ * points. Per-particle stamps (v13, PIXEL_TRAILS D2): 4 vertices and 6 indices per
+ * stored point, `capacity * maxPoints` stamps. Per-particle ribbon: as before. */
+export function makeTrailGeometryFor(trail: TrailConfig, capacity: number): TrailGeometry {
+  if (trail.mode === "connect") return makeTrailGeometry(1, capacity);
+  // A stamp has the vertex and index layout of a 2-point ribbon.
+  return trail.style === "stamps"
+    ? makeTrailGeometry(capacity * trail.maxPoints, 2)
+    : makeTrailGeometry(capacity, trail.maxPoints);
+}
+
 // Ordered-point scratch (index 0 = newest/head → higher indices = older). Per-
 // particle ribbons need only maxPoints (≤ 32) slots; a connect ribbon needs one
 // slot per live particle (up to the layer capacity), so the buffers grow on
@@ -78,6 +91,52 @@ function ensureScratch(n: number): void {
 }
 // One gradient scratch shared by both builders (overwritten per vertex).
 const GRAD: RGBA = { r: 0, g: 0, b: 0, a: 0 };
+// Per-point colour output of `pointColor` (plain doubles, stored to f32 by callers).
+let CR = 0;
+let CG = 0;
+let CB = 0;
+let CA = 0;
+
+/** Write vertex `v`: position, uv and the current pointColor CR..CA. */
+function vert(out: TrailGeometry, v: number, x: number, y: number, u: number, w: number): void {
+  out.positions[v * 2] = x;
+  out.positions[v * 2 + 1] = y;
+  out.uvs[v * 2] = u;
+  out.uvs[v * 2 + 1] = w;
+  const c = out.colors;
+  c[v * 4] = CR;
+  c[v * 4 + 1] = CG;
+  c[v * 4 + 2] = CB;
+  c[v * 4 + 3] = CA;
+}
+
+/** Two triangles (a, a+1, a+2) and (a+2, a+1, a+3) at index offset ic. */
+function quad(idx: Uint32Array, ic: number, a: number): void {
+  idx[ic] = a;
+  idx[ic + 1] = idx[ic + 4] = a + 1;
+  idx[ic + 2] = idx[ic + 3] = a + 2;
+  idx[ic + 5] = a + 3;
+}
+
+/** Point k's trail colour at trail fraction tT, into CR..CA. With `colorTrack`
+ * non-null: the gradient rgb (times the point's particle rgb under colorMode
+ * "multiply", schemaVersion 13, PIXEL_TRAILS D1) and the gradient alpha times the
+ * particle alpha; with it null: the point's particle RGBA. Shared by ribbons and
+ * stamps so both colour a point identically. */
+function pointColor(k: number, tT: number, colorTrack: GradientTrack | null, multiply: boolean): void {
+  if (colorTrack !== null) {
+    evalGradient(colorTrack, tT, GRAD);
+    CR = multiply ? GRAD.r * OCR[k]! : GRAD.r;
+    CG = multiply ? GRAD.g * OCG[k]! : GRAD.g;
+    CB = multiply ? GRAD.b * OCB[k]! : GRAD.b;
+    CA = GRAD.a * OCA[k]!;
+  } else {
+    CR = OCR[k]!;
+    CG = OCG[k]!;
+    CB = OCB[k]!;
+    CA = OCA[k]!;
+  }
+}
 
 /**
  * Emit ONE ribbon strip of `len` ordered points (already staged in OX/OY and the
@@ -101,9 +160,6 @@ function emitStrip(
   colorTrack: GradientTrack | null,
   multiply: boolean,
 ): number {
-  const pos = out.positions;
-  const uv = out.uvs;
-  const col = out.colors;
   const idx = out.indices;
   const denom = len - 1;
   const vbase = vc;
@@ -143,63 +199,14 @@ function emitStrip(
     const ny = tx / tl;
     const tT = j / denom; // 0 = head (newest) → 1 = tail (oldest)
     const w = evalScalarTrack(width, tT, 0) * 0.5;
-    let cr: number;
-    let cg: number;
-    let cb: number;
-    let ca: number;
-    if (colorTrack !== null) {
-      evalGradient(colorTrack, tT, GRAD);
-      if (multiply) {
-        // colorMode "multiply" (schemaVersion 13, PIXEL_TRAILS D1): gradient rgb x
-        // the point's particle rgb (already tinted); alpha exactly as replace.
-        cr = GRAD.r * OCR[j]!;
-        cg = GRAD.g * OCG[j]!;
-        cb = GRAD.b * OCB[j]!;
-      } else {
-        cr = GRAD.r;
-        cg = GRAD.g;
-        cb = GRAD.b;
-      }
-      ca = GRAD.a * OCA[j]!;
-    } else {
-      cr = OCR[j]!;
-      cg = OCG[j]!;
-      cb = OCB[j]!;
-      ca = OCA[j]!;
-    }
+    pointColor(j, tT, colorTrack, multiply);
     // Two extruded vertices: v = 0 on the +normal side, v = 1 on the −normal.
-    let o2 = vc * 2;
-    let o4 = vc * 4;
-    pos[o2] = x + nx * w;
-    pos[o2 + 1] = y + ny * w;
-    uv[o2] = tT;
-    uv[o2 + 1] = 0;
-    col[o4] = cr;
-    col[o4 + 1] = cg;
-    col[o4 + 2] = cb;
-    col[o4 + 3] = ca;
-    vc++;
-    o2 = vc * 2;
-    o4 = vc * 4;
-    pos[o2] = x - nx * w;
-    pos[o2 + 1] = y - ny * w;
-    uv[o2] = tT;
-    uv[o2 + 1] = 1;
-    col[o4] = cr;
-    col[o4 + 1] = cg;
-    col[o4 + 2] = cb;
-    col[o4 + 3] = ca;
-    vc++;
+    vert(out, vc++, x + nx * w, y + ny * w, tT, 0);
+    vert(out, vc++, x - nx * w, y - ny * w, tT, 1);
   }
   // Two triangles per segment between consecutive points.
   for (let j = 0; j < denom; j++) {
-    const a = vbase + j * 2;
-    idx[ic] = a;
-    idx[ic + 1] = a + 1;
-    idx[ic + 2] = a + 2;
-    idx[ic + 3] = a + 2;
-    idx[ic + 4] = a + 1;
-    idx[ic + 5] = a + 3;
+    quad(idx, ic, vbase + j * 2);
     ic += 6;
   }
   return vc;
@@ -225,11 +232,15 @@ export function computeTrailGeometry(ls: LayerSim, buf: LayerRenderBuffers, out:
     const colorTrack = trail.color;
     // Absent colorMode = "replace" (the `mode !== "connect"` tolerance pattern).
     const multiply = trail.colorMode === "multiply";
+    const stamps = trail.style === "stamps";
+    // Stamps take the head sprite's rotation: the adapters' plain loop body uses
+    // pool.rotation, the extended body (render or randomFlip set) velAngle.
+    const useVel = ls.layer.render !== null || ls.layer.randomFlip !== null;
     const pts = store.pts;
     const count = p.count;
     for (let i = 0; i < count; i++) {
       const len = store.len[i]!;
-      if (len < 2) continue; // a ribbon needs at least two points
+      if (!stamps && len < 2) continue; // a ribbon needs at least two points
       const base = i * mp * 2;
       const head = store.head[i]!;
       const pr = buf.r[i]!;
@@ -248,8 +259,36 @@ export function computeTrailGeometry(ls: LayerSim, buf: LayerRenderBuffers, out:
         OCB[j] = pb;
         OCA[j] = pa;
       }
-      vc = emitStrip(out, vc, ic, len, width, colorTrack, multiply);
-      ic += (len - 1) * 6;
+      if (stamps) {
+        // STAMPS (trail.style "stamps", v13 PIXEL_TRAILS D2): one `size` square
+        // per point, centred on it, OLDEST FIRST so newer stamps paint over older
+        // ones, rotated with the head sprite, uvs mapping the full texture (u 0..1
+        // along local x, v 0..1 across local y). Vertex order per stamp is (u0,v0)
+        // (u0,v1) (u1,v0) (u1,v1) with quad() indices: the layout of a 2-point
+        // ribbon, so phaser's strip walk yields one 4-vertex strip per stamp.
+        // Colour is pointColor at tT = k/(len-1) (0 for a lone point), exactly as
+        // a ribbon point. `width` is ignored.
+        const rad = (useVel ? buf.velAngle[i]! : p.rotation[i]!) * DEG2RAD;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const h = buf.size[i]! * 0.5;
+        const denom = len > 1 ? len - 1 : 1;
+        for (let k = len - 1; k >= 0; k--) {
+          const x = OX[k]!;
+          const y = OY[k]!;
+          pointColor(k, k / denom, colorTrack, multiply);
+          quad(out.indices, ic, vc);
+          ic += 6;
+          for (let q = 0; q < 4; q++) {
+            const lx = q < 2 ? -h : h; // u = 0,0,1,1
+            const ly = q & 1 ? h : -h; // v = 0,1,0,1
+            vert(out, vc++, x + lx * cos - ly * sin, y + lx * sin + ly * cos, q >> 1, q & 1);
+          }
+        }
+      } else {
+        vc = emitStrip(out, vc, ic, len, width, colorTrack, multiply);
+        ic += (len - 1) * 6;
+      }
     }
   }
   out.vertexCount = vc;

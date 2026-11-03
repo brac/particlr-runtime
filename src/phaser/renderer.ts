@@ -24,7 +24,7 @@ import { submitLayerQuads, type FrameInfo, type QuadBatchLike } from "./submit.j
 import {
   computeConnectGeometry,
   computeTrailGeometry,
-  makeTrailGeometry,
+  makeTrailGeometryFor,
   type TrailGeometry,
 } from "../core/trailGeometry.js";
 import { makeTrailScratch, submitTrailStrips, type StripBatchLike, type TrailScratch } from "./trailStrip.js";
@@ -343,7 +343,7 @@ export class PhaserParticleRenderer {
         const connect = layer.trail.mode === "connect";
         // Connect mode is ONE ribbon of up to `max` points; per-particle mode
         // is `max` ribbons of `maxPoints`. Same arity as the Three adapter.
-        const geom = connect ? makeTrailGeometry(1, max) : makeTrailGeometry(max, layer.trail.maxPoints);
+        const geom = makeTrailGeometryFor(layer.trail, max);
         // The scratch only ever holds one ribbon at a time: 2 verts per point.
         const scratch = makeTrailScratch((connect ? max : layer.trail.maxPoints) * 2);
         const tgo = new ParticlrTrailLayer(opts.scene);

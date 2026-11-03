@@ -307,3 +307,46 @@ describe("PhaserParticleRenderer trails", () => {
     view.destroy();
   });
 });
+
+describe("submitTrailStrips with stamped trails (v13 trail.style stamps)", () => {
+  it("yields one 4-vertex strip per stamp, oldest first, from core stamp geometry", async () => {
+    const core = await import("../../src/index.js");
+    const { makeLayer } = await import("../format/_helpers.js");
+    const trail = {
+      mode: "perParticle",
+      style: "stamps",
+      maxPoints: 4,
+      minVertexDistance: 1,
+      width: { mode: "constant", value: 3 },
+      color: null,
+    } as TrailConfig;
+    const ls = new core.LayerSim(makeLayer({ trail }), core.deriveLayerSeed(1, 0));
+    ls.spawn();
+    ls.spawn();
+    const store = ls.pool.trail!;
+    const mp = store.maxPoints;
+    // particle 0: 3 points at x 10/20/30 (oldest first); particle 1: 2 points at x 100/110.
+    const rings: number[][] = [[10, 20, 30], [100, 110]];
+    rings.forEach((xs, i) => {
+      xs.forEach((x, k) => {
+        store.pts[(i * mp + k) * 2] = x;
+        store.pts[(i * mp + k) * 2 + 1] = 0;
+      });
+      store.head[i] = xs.length - 1;
+      store.len[i] = xs.length;
+    });
+    const buf = core.makeRenderBuffers(ls.pool.capacity);
+    core.computeRenderState(ls, buf);
+    buf.size[0] = 4;
+    buf.size[1] = 4;
+    const geom = core.makeTrailGeometryFor(trail, ls.pool.capacity);
+    core.computeTrailGeometry(ls, buf, geom);
+    const h = capture();
+    submitTrailStrips(h, null, null, null, null, geom, makeTrailScratch(mp * 2), {});
+    expect(h.calls).toHaveLength(5);
+    for (const c of h.calls) expect(c.verts).toBe(4);
+    // first corner of each stamp is (x - 2, -2), oldest to newest per particle
+    expect(h.calls.map((c) => c.firstX)).toEqual([8, 18, 28, 98, 108]);
+    expect(h.calls.every((c) => c.firstY === -2 && c.firstU === 0)).toBe(true);
+  });
+});

@@ -330,6 +330,16 @@ describe("trail colorMode (v13, D1)", () => {
     expect(geometryHash(replace)).toBe(HEAD_REPLACE_HASH);
   });
 
+  it("explicit style ribbon (v13, D2) is bit-identical to the same HEAD ribbon", () => {
+    const { ls } = trailScene(ORANGE, "replace", true);
+    (ls.layer.trail as { style?: string }).style = "ribbon";
+    const buf = makeRenderBuffers(ls.pool.capacity);
+    computeRenderState(ls, buf);
+    const out = makeTrailGeometry(ls.pool.capacity, 6);
+    computeTrailGeometry(ls, buf, out);
+    expect(geometryHash(out)).toBe(HEAD_REPLACE_HASH);
+  });
+
   it("multiply reaches connect mode too", () => {
     const { ls, buf, out } = connectSim(connectTrail({ color: WHITE_FADE, colorMode: "multiply" } as Partial<TrailConfig>));
     spawnAt(ls, [0, 10, 20]);

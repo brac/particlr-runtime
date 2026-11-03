@@ -20,6 +20,7 @@ export {
   computeTrailGeometry,
   computeConnectGeometry,
   makeTrailGeometry,
+  makeTrailGeometryFor,
   type TrailGeometry,
 } from "./trailGeometry.js";
 export { Effect, MAX_DT } from "./effect.js";
