@@ -1,5 +1,34 @@
 # Changelog — @particlr/runtime
 
+## 0.9.0 — 2026-11-02
+
+Pixel trails. Trails can keep their particle's colour and tint while fading,
+and can be drawn as hard copies of the particle instead of a ribbon. Goldens
+unchanged: all four container lanes pass at pixel tolerance 0 with default
+documents.
+
+### Added
+
+- **`schemaVersion` 13.** A `12:` migration fills `style: "ribbon"` and
+  `colorMode: "replace"` into every non-null trail, so a migrated v12 document
+  draws exactly as before. A runtime at v12 refuses v13 documents.
+- **`trail.colorMode`: `"replace"` (default) or `"multiply"`.** Multiply takes
+  the trail gradient's rgb times the particle's current colour (tint and opacity
+  included); alpha is unchanged.
+- **`trail.style`: `"ribbon"` (default) or `"stamps"`.** Stamps draw one square
+  copy of the particle texture per stored point, at the particle's size and
+  rotation, oldest first. `width` is ignored; with `mode: "connect"` the style is
+  ignored with a warning. Stamps are always square and do not take the head's
+  aspect, speed stretch or flips.
+- New export `makeTrailGeometryFor(trail, cap)` sizes trail buffers for any mode
+  and style. Stamp geometry is built in core `trailGeometry`, so the Pixi v8,
+  Pixi v7, Three and Phaser adapters need no colour code of their own.
+
+### Changed
+
+- Size budgets: core plus format 24.21 of 25 KB. The Three adapter budget was
+  raised from 8.00 to 8.25 KB (that bundle inlines core trail code).
+
 ## 0.8.1 — 2026-10-19
 
 Dependency refresh. No source, document, validator, or sim changes; goldens
