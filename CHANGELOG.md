@@ -1,5 +1,13 @@
 # Changelog — @particlr/runtime
 
+## Unreleased
+
+### Changed
+
+- The published build no longer contains `.js.map` and `.d.ts.map` files.
+  They pointed at `src/` paths that are not in the tarball. No API or
+  behaviour change.
+
 ## 0.9.0 — 2026-11-02
 
 Pixel trails. Trails can keep their particle's colour and tint while fading,
