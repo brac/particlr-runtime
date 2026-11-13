@@ -6,8 +6,8 @@
     "outDir": "dist",
     "rootDir": "src",
     "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
+    "declarationMap": false,
+    "sourceMap": false,
     "paths": {
       // Dual-context fallback (see "//" above): monorepo root hoist first,
       // standalone mirror local node_modules second. First resolvable file wins.
