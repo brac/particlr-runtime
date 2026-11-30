@@ -2,8 +2,8 @@
 // drives emission timing (§2.8), motion integration (via LayerSim.update), the
 // effect clock, prewarm (E5), dt clamping (E1/E2), and isDone (E6). This is the
 // same code path the editor preview and the shipped runtime both use (L4).
-import type { Layer, ScalarTrack, ParticleDoc, Shape, SubEmitterRef, ScalarParamDef, ColorParamDef, RGBAColor } from "../format/types.js";
-import { MAX_BURST_CYCLES } from "../format/types.js";
+import type { Layer, EmitterLayer, ScalarTrack, ParticleDoc, Shape, SubEmitterRef, ScalarParamDef, ColorParamDef, RGBAColor } from "../format/types.js";
+import { MAX_BURST_CYCLES, isEmitterLayer } from "../format/types.js";
 import { deriveLayerSeed, mulberry32 } from "./prng.js";
 import { evalCurve } from "./tracks.js";
 import { LayerSim } from "./layerSim.js";
@@ -185,6 +185,15 @@ export class Effect {
     if (!(doc.duration > 0)) {
       throw new Error("ParticleDoc.duration must be > 0 (run validateParticle first — the floor is 0.05s)");
     }
+    // Code layers (schemaVersion 14) are rendered by a CodeLayerSlot, not by a
+    // LayerSim; until that lands (phase 18c) refuse the document outright rather
+    // than drop the layer, because a dropped layer would shift every later layer's
+    // index (and so its derived seed and its renderer slot).
+    const layers: EmitterLayer[] = [];
+    for (const l of doc.layers) {
+      if (!isEmitterLayer(l)) throw new Error("code layers need CodeLayerSlot (phase 18c)");
+      layers.push(l);
+    }
     this.doc = doc;
     // Build the param store before runPrewarm (prewarm's advance() reads it).
     // Duplicate names (the validator rejects them via E31) resolve last-wins,
@@ -215,11 +224,11 @@ export class Effect {
     // so resolve the target set here, before the sims are built. Empty for every doc
     // with no inheriting ref, so no existing document allocates the columns.
     const inhColorTargets = new Set<string>();
-    for (const l of doc.layers) {
+    for (const l of layers) {
       const subs = l.subEmitters;
       if (subs !== null) for (const s of subs) if (s.inheritColor) inhColorTargets.add(s.layerId);
     }
-    this.sims = doc.layers.map(
+    this.sims = layers.map(
       (layer, i) => new LayerSim(layer, deriveLayerSeed(this.effectSeed, i), inhColorTargets.has(layer.id)),
     );
     this.buildSubEmitterPlan();
@@ -763,7 +772,7 @@ export class Effect {
   }
 
   private runPrewarm(): void {
-    if (!this.doc.layers.some((l) => l.emission.prewarm)) return;
+    if (!this.sims.some((ls) => ls.layer.emission.prewarm)) return;
     const steps = Math.max(1, Math.round(this.doc.duration / PREWARM_DT));
     this.prewarming = true;
     for (let i = 0; i < steps; i++) this.advance(PREWARM_DT);

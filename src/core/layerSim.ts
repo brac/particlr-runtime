@@ -2,7 +2,7 @@
 // integration of motion (§2.4), rotation (§2.5), ageing, and death. Emission
 // *timing* (when to call spawn) lives in Effect (§2.8); this class only knows
 // how to make one particle and how to advance the ones it has.
-import type { Layer, RGBAColor } from "../format/types.js";
+import type { EmitterLayer, RGBAColor } from "../format/types.js";
 import { mulberry32, type Rng } from "./prng.js";
 import { drawScalarInit, evalScalarTrack, evalGradient, hueRotateRGB, type RGBA } from "./tracks.js";
 import { ParticlePool } from "./pool.js";
@@ -31,7 +31,7 @@ const SC_B: RGBA = { r: 0, g: 0, b: 0, a: 0 };
 const IC: RGBA = { r: 0, g: 0, b: 0, a: 0 };
 
 export class LayerSim {
-  readonly layer: Layer;
+  readonly layer: EmitterLayer;
   readonly pool: ParticlePool;
   private rng: Rng;
   /** The layer's base seed (schemaVersion 3); the noise field derives its own
@@ -185,7 +185,7 @@ export class LayerSim {
    * — zero new PRNG draws — and carries no per-run state, so reset() leaves it. */
   private readonly polylineSampler: PolylineSampler | null;
 
-  constructor(layer: Layer, layerSeed: number, inheritColorTarget = false) {
+  constructor(layer: EmitterLayer, layerSeed: number, inheritColorTarget = false) {
     this.layer = layer;
     // Optional pool columns are allocated only for the modules this layer uses
     // (§0.2): a layer with every schemaVersion-3 module null keeps the exact v2

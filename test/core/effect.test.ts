@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { Effect, MAX_DT, type ParticleDoc, type Layer } from "../../src/index.js";
+import { Effect, MAX_DT, CODE_LAYER_LIMITS, type ParticleDoc, type Layer, type CodeLayer } from "../../src/index.js";
 import { makeDoc, makeLayer } from "../format/_helpers.js";
 import { stateHash, dtSequence } from "./_statehash.js";
 
@@ -340,5 +340,32 @@ describe("Effect — onDone (host API)", () => {
     fx.onDone = () => calls++;
     fx.reset(); // re-runs prewarm via advance()
     expect(calls).toBe(0);
+  });
+});
+
+describe("Effect — code layers (schemaVersion 14, until phase 18c)", () => {
+  const code: CodeLayer = {
+    id: "c1",
+    name: "code",
+    kind: "code",
+    enabled: true,
+    blend: "normal",
+    offset: { x: 0, y: 0 },
+    source: "function draw(p, t, ctx) {}",
+    width: CODE_LAYER_LIMITS.defaultSize,
+    height: CODE_LAYER_LIMITS.defaultSize,
+    scale: CODE_LAYER_LIMITS.defaultScale,
+  };
+
+  it("Effect throws on a document with a code layer", () => {
+    expect(() => new Effect(makeDoc({ layers: [code] }))).toThrow("code layers need CodeLayerSlot (phase 18c)");
+    // Mixed: the code layer is not silently dropped (that would shift layer indices).
+    expect(() => new Effect(makeDoc({ layers: [layer(), code] }))).toThrow("code layers need CodeLayerSlot (phase 18c)");
+  });
+
+  it("an emitter layer with an absent kind still builds (pre-14 shape counts as emitter)", () => {
+    const l = layer();
+    delete (l as Partial<typeof l>).kind;
+    expect(new Effect(doc(l)).layers.length).toBe(1);
   });
 });
