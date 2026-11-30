@@ -10,6 +10,7 @@ import {
   parseParticle,
   CODE_LAYER_LIMITS,
   type CodeLayer,
+  type EmitterLayer,
   type ParticleDoc,
 } from "../../src/index.js";
 import { makeDoc, makeLayer } from "../format/_helpers.js";
@@ -85,6 +86,29 @@ describe("CodeLayerSlot in Effect (phase 18)", () => {
     const pb = pure.layers[2] as LayerSim;
     expect(mb.count).toBe(pb.count);
     expect(Array.from(mb.pool.x.slice(0, mb.count))).toEqual(Array.from(pb.pool.x.slice(0, pb.count)));
+  });
+
+  it("sub-emitter parent seeds follow document index across a code layer", () => {
+    // Parent at document index 1 behind a code layer: its event streams must seed
+    // from deriveLayerSeed(seed, 1), exactly as behind a disabled emitter.
+    const parent = makeLayer({
+      id: "p",
+      subEmitters: [{ trigger: "death", layerId: "c", count: 3, probability: 1, inheritVelocity: 0.5, inheritColor: false }],
+    });
+    const child = makeLayer({
+      id: "c",
+      emission: { ...makeLayer().emission, rateOverTime: { mode: "constant", value: 0 }, bursts: [] },
+    });
+    const run = (first: CodeLayer | EmitterLayer) => {
+      const fx = new Effect(makeDoc({ duration: 2, looping: false, layers: [first, parent, child] }), { seed: 11 });
+      for (let i = 0; i < 90; i++) fx.step(1 / 60);
+      const c = fx.layers[2] as LayerSim;
+      return { count: c.count, x: Array.from(c.pool.x.slice(0, c.count)), vx: Array.from(c.pool.velX.slice(0, c.count)) };
+    };
+    const mixed = run(codeLayer());
+    const pure = run(makeLayer({ id: "x", enabled: false }));
+    expect(mixed.count).toBeGreaterThan(0);
+    expect(mixed).toEqual(pure);
   });
 
   it("setBuffer bumps version and rejects wrong length", () => {

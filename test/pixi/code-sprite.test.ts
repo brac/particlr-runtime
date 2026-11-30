@@ -41,11 +41,11 @@ describe("PixiParticleRenderer — code layer sprite (phase 18)", () => {
 
     // Empty buffer hides the sprite.
     r.sync();
-    expect(s.visible).toBe(false);
+    expect(s.renderable).toBe(false);
 
     fx.codeSlots()[0]!.setBuffer(rgba(8, 4));
     r.sync();
-    expect(s.visible).toBe(true);
+    expect(s.renderable).toBe(true);
     expect(s.width).toBeCloseTo(24, 9);
     expect(s.height).toBeCloseTo(12, 9);
     expect([s.position.x, s.position.y]).toEqual([15, 13]); // emitter (10,20) + offset (5,-7)
@@ -54,7 +54,7 @@ describe("PixiParticleRenderer — code layer sprite (phase 18)", () => {
 
     fx.codeSlots()[0]!.clearBuffer();
     r.sync();
-    expect(s.visible).toBe(false);
+    expect(s.renderable).toBe(false);
     r.destroy();
   });
 
@@ -73,7 +73,7 @@ describe("PixiParticleRenderer — code layer sprite (phase 18)", () => {
     const s = r.viewForLayer(0) as Sprite;
     expect(s.tint).toBe(0xff0000);
     expect(s.alpha).toBeCloseTo(0.25, 9); // tint alpha 0.5 x opacity 0.5
-    expect(r.viewForLayer(1).visible).toBe(false);
+    expect(r.viewForLayer(1)!.renderable).toBe(false);
     r.destroy();
   });
 
@@ -120,7 +120,7 @@ describe("PixiParticleRenderer — code layer sprite (phase 18)", () => {
       trail: { mode: "connect", maxPoints: 8, minVertexDistance: 2, width: { mode: "constant", value: 5 }, color: null },
     });
     const r = new PixiParticleRenderer(new Effect(makeDoc({ layers: [trail, makeLayer({ id: "p" })] })));
-    const root = r.viewForLayer(0);
+    const root = r.viewForLayer(0)!;
     expect(root).not.toBeInstanceOf(ParticleContainer);
     expect(root.children.length).toBe(2);
     expect(root.children[0]).toBeInstanceOf(Mesh); // ribbon behind the sprites
@@ -128,6 +128,30 @@ describe("PixiParticleRenderer — code layer sprite (phase 18)", () => {
     // One root per layer, so hiding layer i hides exactly that layer.
     expect(r.container.children).toEqual([root, r.viewForLayer(1)]);
     expect(r.viewForLayer(1)).toBeInstanceOf(ParticleContainer);
+    expect(r.viewForLayer(2)).toBeUndefined();
+    r.destroy();
+  });
+
+  it("sync never overrides a host-hidden code root (solo), and still gates on buffer and enabled", () => {
+    const fx = new Effect(
+      makeDoc({ layers: [codeLayer(), codeLayer({ id: "c2" }), codeLayer({ id: "c3", enabled: false })] }),
+    );
+    const r = new PixiParticleRenderer(fx);
+    const [s1, s2, s3] = fx.codeSlots();
+    s1!.setBuffer(rgba(8, 4));
+    s3!.setBuffer(rgba(8, 4));
+    const hidden = r.viewForLayer(0)!;
+    hidden.visible = false; // editor solo hides layer 0
+    r.sync();
+    r.sync();
+    expect(hidden.visible).toBe(false); // still hidden after sync
+    expect(hidden.renderable).toBe(true); // buffer present: renders once the host shows it
+    // Buffer-less and disabled layers do not render, while staying host-visible.
+    expect(s2!.buffer).toBeNull();
+    expect(r.viewForLayer(1)!.visible).toBe(true);
+    expect(r.viewForLayer(1)!.renderable).toBe(false);
+    expect(r.viewForLayer(2)!.visible).toBe(true);
+    expect(r.viewForLayer(2)!.renderable).toBe(false);
     r.destroy();
   });
 });

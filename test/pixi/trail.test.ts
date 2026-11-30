@@ -40,7 +40,7 @@ describe.skipIf(!hasPresets)("PixiParticleRenderer — per-particle trails (M9)"
     expect(mesh).toBeInstanceOf(Mesh);
     // Phase 18: a trail layer's mesh and container share one per-layer root
     // (viewForLayer), so compare indices within that root.
-    const root = r.viewForLayer(0);
+    const root = r.viewForLayer(0)!;
     expect(mesh.parent).toBe(root);
     expect(v.pc.parent).toBe(root);
     const meshIdx = root.getChildIndex(mesh);

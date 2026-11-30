@@ -447,8 +447,8 @@ export class PixiParticleRenderer {
    * for a trail layer, the Sprite for a code layer. Hiding it hides that layer
    * alone (editor solo). Undefined past the last layer.
    */
-  viewForLayer(i: number): Container {
-    return this.roots[i]!;
+  viewForLayer(i: number): Container | undefined {
+    return this.roots[i];
   }
 
   /** Build a code layer's Sprite (schemaVersion 14) and add it in document order. */
@@ -467,7 +467,9 @@ export class PixiParticleRenderer {
     sprite.anchor.set(0.5);
     sprite.scale.set(slot.layer.scale); // texture is width x height, so w*scale by h*scale
     sprite.blendMode = blendOf(slot.layer.blend);
-    sprite.visible = false;
+    // `renderable`, not `visible`: the sprite is the layer root the host may hide
+    // (editor solo), so the adapter must never write `visible` on it.
+    sprite.renderable = false;
     this.container.addChild(sprite);
     this.roots.push(sprite);
     this.views.push({ slot, sprite, source, version: 0 });
@@ -485,7 +487,7 @@ export class PixiParticleRenderer {
       }
     }
     const s = v.sprite;
-    s.visible = layer.enabled && slot.buffer !== null;
+    s.renderable = layer.enabled && slot.buffer !== null;
     s.position.set(ex + layer.offset.x, ey + layer.offset.y);
     const tm = slot.tintMul;
     let a = slot.opacityMul ?? 1;
