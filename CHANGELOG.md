@@ -1,9 +1,23 @@
 # Changelog — @particlr/runtime
 
-## Unreleased
+## 0.10.0 — prepared 2026-11-29 (not yet published)
+
+Code layers. `schemaVersion` 14.
+
+### Added
+
+- **`schemaVersion` 14**: a `kind`-discriminated layer union (`"emitter"` or
+  `"code"`), document `palette`, and a `13:` migration that fills
+  `kind: "emitter"` and changes nothing else. A runtime at v13 refuses v14.
+- **`@particlr/runtime/code`** subpath: `createFrame`, `Painter`, the helpers
+  (`noise`, `ease`, `lerp`, `mix`, `fit`, `cycle`, `stream`), `composite`,
+  `renderCodeFrame`. See the README.
+- Code slots on `Effect` (`slot.setBuffer`); the Pixi v8 adapter draws them.
 
 ### Changed
 
+- The pixi7, three and phaser adapters skip code layers with a warning.
+- Core plus format budget 26 KB gzipped (was 25); measured 25.43 KB.
 - The published build no longer contains `.js.map` and `.d.ts.map` files.
   They pointed at `src/` paths that are not in the tarball. No API or
   behaviour change.
