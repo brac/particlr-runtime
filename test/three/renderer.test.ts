@@ -7,6 +7,8 @@ import { Effect } from "../../src/core/effect.js";
 import { computeRenderState, makeRenderBuffers } from "../../src/core/render.js";
 import { ThreeParticleRenderer } from "../../src/three/renderer.js";
 import { presetsDir, hasPresets } from "../_presets.js";
+import { makeDoc, makeLayer } from "../format/_helpers.js";
+import { withCodeLayer, skippedWarning } from "../_codeLayer.js";
 
 const DEG2RAD = Math.PI / 180;
 
@@ -207,5 +209,30 @@ describe.skipIf(!hasPresets)("ThreeParticleRenderer — sprite parity", () => {
     r.destroy();
     expect(disposed).toBe(1);
     expect(tex.userData.particlrDisposed).not.toBe(true);
+  });
+});
+
+describe("ThreeParticleRenderer - code layers", () => {
+  it("skips a code layer, draws the emitter as before, and warns once by name", () => {
+    const base = makeDoc({ layers: [makeLayer({ id: "a" })] });
+    const plain = new Effect(structuredClone(base), { seed: 5 });
+    const mixed = new Effect(withCodeLayer(base, "glow"), { seed: 5 });
+    const rp = new ThreeParticleRenderer(plain);
+    const rm = new ThreeParticleRenderer(mixed);
+    for (let f = 0; f < 20; f++) {
+      plain.step(1 / 60);
+      mixed.step(1 / 60);
+    }
+    rp.sync();
+    rm.sync();
+    expect(rm.root.children.length).toBe(rp.root.children.length);
+    const gp = meshOf(rp).geometry as InstancedBufferGeometry;
+    const gm = meshOf(rm).geometry as InstancedBufferGeometry;
+    expect(gm.instanceCount).toBe(gp.instanceCount);
+    expect(gm.instanceCount).toBeGreaterThan(0);
+    expect(rm.warnings).toEqual([skippedWarning("glow")]);
+    expect(rp.warnings).toEqual([]);
+    rp.destroy();
+    rm.destroy();
   });
 });

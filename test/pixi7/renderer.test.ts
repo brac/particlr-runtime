@@ -17,6 +17,8 @@ import { parseParticle } from "../../src/index.js";
 import { Effect } from "../../src/core/effect.js";
 import { PixiParticleRenderer, dataUrlToBlob } from "../../src/pixi7/renderer.js";
 import { presetsDir, hasPresets } from "../_presets.js";
+import { makeDoc, makeLayer } from "../format/_helpers.js";
+import { withCodeLayer, skippedWarning } from "../_codeLayer.js";
 
 // Walk up from `from` to the first ancestor containing node_modules/pixi7, so
 // file reads work at BOTH the monorepo depth (alias hoisted to the workspace
@@ -645,5 +647,28 @@ describe.skipIf(!hasPresets)("PixiParticleRenderer (v7) — emitter placement (s
     const part = pc.children[0] as Sprite;
     expect(part.x).toBeCloseTo(200, 3);
     r.destroy();
+  });
+});
+
+describe("PixiParticleRenderer (v7) - code layers", () => {
+  it("skips a code layer, draws the emitter as before, and warns once by name", async () => {
+    const base = makeDoc({ layers: [makeLayer({ id: "a" })] });
+    const plain = new Effect(structuredClone(base), { seed: 5 });
+    const mixed = new Effect(withCodeLayer(base, "glow"), { seed: 5 });
+    const rp = new PixiParticleRenderer(plain);
+    const rm = new PixiParticleRenderer(mixed);
+    for (let f = 0; f < 20; f++) {
+      plain.step(1 / 60);
+      mixed.step(1 / 60);
+    }
+    rp.sync();
+    rm.sync();
+    expect(rm.container.children.length).toBe(rp.container.children.length);
+    expect(pcOf(rm).children.length).toBe(pcOf(rp).children.length);
+    expect(pcOf(rm).children.length).toBeGreaterThan(0);
+    expect(rm.warnings).toEqual([skippedWarning("glow")]);
+    expect(rp.warnings).toEqual([]);
+    rp.destroy();
+    rm.destroy();
   });
 });

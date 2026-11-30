@@ -12,6 +12,7 @@ import type { Effect } from "../core/effect.js";
 import type { LayerSim } from "../core/layerSim.js";
 import type { Flipbook, ParticleDoc } from "../format/types.js";
 import { BUILTIN_TEXTURE_IDS, type BuiltinTextureId } from "../format/types.js";
+import { codeLayerSkippedWarning } from "../format/codeLayer.js";
 import { phaserBlendIndex, type PhaserBlendRegistry } from "./blendModes.js";
 import {
   builtinKey,
@@ -331,7 +332,10 @@ export class PhaserParticleRenderer {
 
     for (const ls of effect.layers) {
       // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
-      if (ls.kind === "code") continue;
+      if (ls.kind === "code") {
+        this.warnings.push(codeLayerSkippedWarning(ls.layer.name));
+        continue;
+      }
       const layer = ls.layer;
       const resolved = this.resolveTexture(layer.texture.ref, effect.doc);
       const blendIndex = webgl ? phaserBlendIndex(renderer, layer.blend) : 0;

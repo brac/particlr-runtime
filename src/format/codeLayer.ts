@@ -27,6 +27,10 @@ export const DEFAULT_PALETTE: readonly string[] = [
   "#ffffff",
 ];
 
+/** The warning every surface without a code-layer drawer reports, once per code layer. */
+export const codeLayerSkippedWarning = (name: string): string =>
+  `Code layer "${name}" skipped: this renderer does not draw code layers yet.`;
+
 /** The palette a code layer draws with: the document's own, else the default. */
 export function resolvePalette(doc: ParticleDoc): readonly string[] {
   return doc.palette !== undefined ? doc.palette : DEFAULT_PALETTE;

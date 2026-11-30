@@ -34,6 +34,7 @@ import {
 import type { BlendMode, BuiltinTextureId, Flipbook, ParticleDoc } from "../format/types.js";
 import { BUILTIN_TEXTURE_IDS } from "../format/types.js";
 import { decodeBase64, IMAGE_DATA_URL_RE } from "../format/base64.js";
+import { codeLayerSkippedWarning } from "../format/codeLayer.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
@@ -237,7 +238,10 @@ export class PixiParticleRenderer {
 
     for (const ls of effect.layers) {
       // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
-      if (ls.kind === "code") continue;
+      if (ls.kind === "code") {
+        this.warnings.push(codeLayerSkippedWarning(ls.layer.name));
+        continue;
+      }
       this.sims.push(ls);
       const layer = ls.layer;
       const fb = layer.texture.frames;

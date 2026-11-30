@@ -10,6 +10,7 @@
 // `await import(...)` inside each test (see `_phaserEnv.ts`).
 import { describe, it, expect, beforeAll, vi } from "vitest";
 import { makeFakeScene, makeEffectDoc } from "./_fakes.js";
+import { withCodeLayer, skippedWarning } from "../_codeLayer.js";
 import { installPhaserCanvasStub } from "./_phaserEnv.js";
 import { parseParticle, Effect } from "../../src/index.js";
 import type { ParticleDoc } from "../../src/index.js";
@@ -187,5 +188,24 @@ describe("PhaserParticleRenderer", () => {
     expect(view.warnings.some((w) => w.includes("WebGL"))).toBe(true);
     view.sync(); // still must not throw
     view.destroy();
+  });
+});
+
+describe("PhaserParticleRenderer - code layers", () => {
+  it("skips a code layer, keeps the emitter layer, and warns once by name", async () => {
+    const PhaserParticleRenderer = await loadRenderer();
+    const scene = await makeFakeScene();
+    const base = makeEffectDoc(1);
+    const plain = new PhaserParticleRenderer(effectFrom(base), { scene: scene as never, autoStep: false });
+    const mixed = new PhaserParticleRenderer(effectFrom(withCodeLayer(base, "glow")), {
+      scene: scene as never,
+      autoStep: false,
+    });
+    const kids = (v: typeof plain) => (v.gameObject.list ?? v.gameObject.getAll()).length;
+    expect(kids(mixed)).toBe(kids(plain));
+    expect(mixed.warnings).toEqual([skippedWarning("glow")]);
+    expect(plain.warnings).toEqual([]);
+    plain.destroy();
+    mixed.destroy();
   });
 });

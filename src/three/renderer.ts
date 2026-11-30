@@ -19,6 +19,7 @@ import {
 } from "three";
 import type { Flipbook, ParticleDoc } from "../format/types.js";
 import { BUILTIN_TEXTURE_IDS, type BuiltinTextureId } from "../format/types.js";
+import { codeLayerSkippedWarning } from "../format/codeLayer.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
@@ -113,7 +114,10 @@ export class ThreeParticleRenderer {
 
     for (const ls of effect.layers) {
       // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
-      if (ls.kind === "code") continue;
+      if (ls.kind === "code") {
+        this.warnings.push(codeLayerSkippedWarning(ls.layer.name));
+        continue;
+      }
       this.sims.push(ls);
       const layer = ls.layer;
       const max = layer.emission.maxParticles;
