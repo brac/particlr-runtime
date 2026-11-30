@@ -1040,16 +1040,18 @@ function checkCodeLayer(ctx: Ctx, v: Record<string, unknown>, path: string): voi
   checkEnum(ctx, v.blend, BLEND_MODES, `${path}.blend`);
   checkParamBinding(ctx, v.opacityParam, `${path}.opacityParam`, "scalar");
   checkParamBinding(ctx, v.tintParam, `${path}.tintParam`, "color");
-  checkVec2(ctx, v.offset, `${path}.offset`);
+  // offset/width/height/scale: ABSENT is tolerated (parse fills the CODE_LAYER_LIMITS
+  // defaults, the E43/E46 absent-default precedent); a present value is checked.
+  if (v.offset !== undefined) checkVec2(ctx, v.offset, `${path}.offset`);
   if (!isStr(v.source)) err(ctx, `${path}.source`, "source must be a string");
   else if (v.source.length > L.maxSourceLength)
     err(ctx, `${path}.source`, `source must be at most ${L.maxSourceLength} characters`, "code-source-too-long");
   for (const key of ["width", "height"] as const) {
     const n = v[key];
-    if (!isInt(n) || n < L.minSize || n > L.maxSize)
+    if (n !== undefined && (!isInt(n) || n < L.minSize || n > L.maxSize))
       err(ctx, `${path}.${key}`, `${key} must be an integer in [${L.minSize}, ${L.maxSize}]`);
   }
-  if (!isInt(v.scale) || v.scale < L.minScale || v.scale > L.maxScale)
+  if (v.scale !== undefined && (!isInt(v.scale) || v.scale < L.minScale || v.scale > L.maxScale))
     err(ctx, `${path}.scale`, `scale must be an integer in [${L.minScale}, ${L.maxScale}]`);
   for (const key of EMITTER_ONLY_KEYS) {
     if (v[key] !== undefined) err(ctx, `${path}.${key}`, `${key} is an emitter field and is not allowed on a code layer`, "code-layer-emitter-field");

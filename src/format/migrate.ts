@@ -182,7 +182,7 @@ export const MIGRATIONS: Record<number, (doc: any) => any> = {
   // `mode` precedent, so a forward-written value survives). Both defaults are the
   // pre-v13 behaviour (the core treats absent as replace/ribbon too), so a migrated
   // v12 document produces a byte-identical PRNG stream, pool state, stateHash, frames
-  // and render as v12 — zero golden churn. E11 now refuses v14. Pinned by the
+  // and render as v12 — zero golden churn. E11 now refuses v15. Pinned by the
   // migration-inertness test (pixeltrails-schema.test.ts).
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   12: (doc: any) => ({

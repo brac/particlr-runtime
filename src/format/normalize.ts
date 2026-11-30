@@ -30,6 +30,7 @@
 // `SubEmitterRef.inheritColor: boolean`, `ParticleDoc.textures?`) are excluded
 // automatically — `null` does not extend `boolean` or `Record<…> | undefined`.
 
+import { CODE_LAYER_LIMITS } from "./codeLayer.js";
 import type {
   ParticleDoc,
   EmitterLayer,
@@ -192,7 +193,14 @@ export function normalizeNullables(doc: unknown): unknown {
       if (!isObj(layer)) continue;
       // A code layer (schemaVersion 14) has no nullable emitter fields; filling nulls
       // there would manufacture emitter fields the validator rejects.
-      if (layer.kind === "code") continue;
+      if (layer.kind === "code") {
+        // Absent geometry fields take the documented defaults (FORMAT_SPEC "Code layers").
+        if (layer.offset === undefined) layer.offset = { x: 0, y: 0 };
+        if (layer.width === undefined) layer.width = CODE_LAYER_LIMITS.defaultSize;
+        if (layer.height === undefined) layer.height = CODE_LAYER_LIMITS.defaultSize;
+        if (layer.scale === undefined) layer.scale = CODE_LAYER_LIMITS.defaultScale;
+        continue;
+      }
       fillNulls(layer, LAYER_NULLABLE_KEYS);
 
       fillNulls(layer.emission, EMISSION_NULLABLE_KEYS);

@@ -125,6 +125,35 @@ describe("code layer validation (schemaVersion 14)", () => {
     expect(parseParticle(JSON.stringify(codeDoc())).ok).toBe(true);
   });
 
+  it("accepts a code layer with offset, width, height, scale absent and fills defaults 0,0 / 64 / 64 / 4", () => {
+    const d = clone(codeDoc()) as any;
+    for (const k of ["offset", "width", "height", "scale"]) delete d.layers[0][k];
+    const p = parseParticle(JSON.stringify(d));
+    expect(p.ok).toBe(true);
+    const l = p.doc!.layers[0] as CodeLayer;
+    expect(l.offset).toEqual({ x: 0, y: 0 });
+    expect([l.width, l.height, l.scale]).toEqual([64, 64, 4]);
+    // A present bad value is still an error.
+    d.layers[0].width = 0;
+    expect(parseParticle(JSON.stringify(d)).ok).toBe(false);
+  });
+
+  it("a layer with an absent kind parses as an emitter", () => {
+    const d = clone(makeDoc()) as any;
+    delete d.layers[0].kind;
+    const p = parseParticle(JSON.stringify(d));
+    expect(p.ok).toBe(true);
+    expect(isEmitterLayer(p.doc!.layers[0]!)).toBe(true);
+    expect(isCodeLayer(p.doc!.layers[0]!)).toBe(false);
+  });
+
+  it("the JSON schema requires kind on a code layer only, and not the defaulted geometry fields", async () => {
+    const schema = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../src/format/particle.schema.json"), "utf8"));
+    expect(schema.definitions.EmitterLayer.required).not.toContain("kind");
+    expect(schema.definitions.CodeLayer.required).toContain("kind");
+    for (const k of ["offset", "width", "height", "scale"]) expect(schema.definitions.CodeLayer.required).not.toContain(k);
+  });
+
   it("rejects emitter fields on a code layer, naming the field", () => {
     const d = clone(codeDoc()) as any;
     d.layers[0].emission = clone(makeLayer().emission);
@@ -202,6 +231,7 @@ describe("code layer validation (schemaVersion 14)", () => {
     });
     const r = validateParticle(makeDoc({ layers: [e, codeLayer()] }));
     expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.some((x) => x.path === "layers[0].subEmitters[0].layerId")).toBe(true);
   });
 
   it("resolvePalette returns the doc palette, else the default", () => {

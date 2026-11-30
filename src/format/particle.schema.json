@@ -398,7 +398,6 @@
       "required": [
         "id",
         "name",
-        "kind",
         "enabled",
         "blend",
         "texture",
@@ -1905,11 +1904,7 @@
         "kind",
         "enabled",
         "blend",
-        "offset",
-        "source",
-        "width",
-        "height",
-        "scale"
+        "source"
       ],
       "description": "A code layer (schemaVersion 14): a pixel-art draw function, `draw(p, t, ctx)`, rendered to a `width` by `height` cell buffer scaled up by `scale`. Carries none of the emitter fields (the validator rejects them). See FORMAT_SPEC \"Code layers\"."
     }
