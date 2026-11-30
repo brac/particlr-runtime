@@ -4,3 +4,7 @@ export { Painter } from "./painter.js";
 export type { ShapeOpts } from "./painter.js";
 export { parseHex, packRgba } from "./color.js";
 export type { Ink } from "./color.js";
+export { mulberry32, noise, ease, lerp, mix, fit, cycle, stream } from "./helpers.js";
+export { composite } from "./composite.js";
+export { makeCtx, renderCodeFrame } from "./render.js";
+export type { CodeCtxData, CodeCtx, DrawFn } from "./render.js";

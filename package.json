@@ -76,7 +76,8 @@
     "gen-schema": "tsx scripts/gen-schema.ts",
     "size": "node scripts/check-size.mjs",
     "size:three": "node scripts/check-size-three.mjs",
-    "size:phaser": "node scripts/check-size-phaser.mjs"
+    "size:phaser": "node scripts/check-size-phaser.mjs",
+    "size:code": "node scripts/check-size-code.mjs"
   },
   "peerDependencies": {
     "pixi.js": ">=7.2.0 <9",
