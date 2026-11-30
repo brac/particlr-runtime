@@ -41,6 +41,10 @@
       "types": "./dist/textures.d.ts",
       "import": "./dist/textures.js"
     },
+    "./code": {
+      "types": "./dist/code/index.d.ts",
+      "import": "./dist/code/index.js"
+    },
     "./pixi": {
       "types": "./dist/pixi/index.d.ts",
       "import": "./dist/pixi/index.js"
