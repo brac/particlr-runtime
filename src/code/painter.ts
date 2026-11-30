@@ -1,5 +1,5 @@
-import { parseHex, resolveInk, packRgba, type Ink } from "./color";
-import type { CodeFrame } from "./frame";
+import { parseHex, resolveInk, packRgba, type Ink } from "./color.js";
+import type { CodeFrame } from "./frame.js";
 
 export interface ShapeOpts {
   /** Alpha 0..1, applied by ordered dither. Default 1. */
@@ -73,12 +73,23 @@ export class Painter {
     if (!fin(x0, y0, x1, y1, a)) return;
     const col = resolveInk(c, this.pal);
     if (col === null) return;
-    this.walkLine(x0, y0, x1, y1, (i, j) => this.put(i + this.ox, j + this.oy, col, a));
+    this.walkLine(x0, y0, x1, y1, (bx, by) => this.put(bx, by, col, a));
   }
 
-  /** Visit the cells of a line (endpoint-inclusive), clipped to the buffer. */
-  private walkLine(x0: number, y0: number, x1: number, y1: number, visit: (i: number, j: number) => void): void {
+  /**
+   * Visit the buffer pixels of a line (endpoint-inclusive), clipped to the
+   * buffer. Every coordinate maps by floor(v + size/2). The walk always runs
+   * from the lexicographically smaller endpoint so a line covers the same
+   * cells drawn forwards or reversed.
+   */
+  private walkLine(x0: number, y0: number, x1: number, y1: number, visit: (bx: number, by: number) => void): void {
+    if (x1 < x0 || (x1 === x0 && y1 < y0)) {
+      [x0, x1] = [x1, x0];
+      [y0, y1] = [y1, y0];
+    }
     const { w, h } = this.frame;
+    const hw = w / 2;
+    const hh = h / 2;
     const dx = x1 - x0;
     const dy = y1 - y0;
     const n = Math.max(Math.abs(dx), Math.abs(dy));
@@ -102,14 +113,13 @@ export class Painter {
     }
     if (t0 > t1) return;
     if (n < 1e-9) {
-      visit(Math.floor(x0 + 0.5), Math.floor(y0 + 0.5));
+      visit(Math.floor(x0 + hw), Math.floor(y0 + hh));
       return;
     }
     const a = Math.ceil(t0 * n);
     const b = Math.floor(t1 * n);
     for (let s = a; s <= b; s++) {
-      const t = s / n;
-      visit(Math.floor(x0 + dx * t + 0.5), Math.floor(y0 + dy * t + 0.5));
+      visit(Math.floor(x0 + hw + (dx * s) / n), Math.floor(y0 + hh + (dy * s) / n));
     }
   }
 

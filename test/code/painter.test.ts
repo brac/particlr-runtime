@@ -12,6 +12,17 @@ function setup(n = 8, palette: string[] = ["#ff0000", "#00ff00", "#0000ff"]) {
 const at = (f: { w: number; color: Uint32Array }, x: number, y: number) => f.color[y * f.w + x]!;
 const count = (a: Uint32Array) => a.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0);
 
+/** Render a buffer window as rows of "#" (written) and "." (empty). */
+function rows(f: { w: number; color: Uint32Array }, x: number, y: number, w: number, h: number): string[] {
+  const out: string[] = [];
+  for (let j = y; j < y + h; j++) {
+    let s = "";
+    for (let i = x; i < x + w; i++) s += f.color[j * f.w + i] !== 0 ? "#" : ".";
+    out.push(s);
+  }
+  return out;
+}
+
 describe("frame", () => {
   it("creates and clears", () => {
     const f = createFrame(4, 3);
@@ -82,6 +93,17 @@ describe("dither", () => {
       }
     expect(written).toBe(8);
   });
+  it("exact cells on a 10x10 frame (centre offset 5), a = 0.5 and a = 0.25", () => {
+    // Buffer block (4..7, 4..7) is local cells -1..2.
+    const run = (a: number) => {
+      const { f, p } = setup(10);
+      for (let y = -1; y <= 2; y++) for (let x = -1; x <= 2; x++) p.set(x, y, RED, a);
+      expect(count(f.color)).toBe(rows(f, 4, 4, 4, 4).join("").split("#").length - 1);
+      return rows(f, 4, 4, 4, 4);
+    };
+    expect(run(0.5)).toEqual(["#.#.", ".#.#", "#.#.", ".#.#"]);
+    expect(run(0.25)).toEqual(["#.#.", "....", "#.#.", "...."]);
+  });
   it("a = 0 writes nothing, a = 1 writes all", () => {
     const { f, p } = setup();
     p.rect(-4, -4, 8, 8, RED, { a: 0 });
@@ -110,12 +132,52 @@ describe("shapes", () => {
     expect(at(f, 11, 8)).toBe(PACKED_RED);
     expect(at(f, 12, 8)).toBe(0);
   });
-  it("circle outline is the edge ring only", () => {
+  it("circle outline is exactly the edge cells for r=3", () => {
     const f = createFrame(16, 16);
     new Painter(f, []).circle(0, 0, 3, RED, { outline: true });
-    expect(at(f, 8, 8)).toBe(0);
-    expect(at(f, 11, 8)).toBe(PACKED_RED);
-    expect(count(f.color)).toBeLessThan(29);
+    expect(count(f.color)).toBe(16);
+    expect(rows(f, 5, 5, 7, 7)).toEqual([
+      "...#...",
+      ".##.##.",
+      ".#...#.",
+      "#.....#",
+      ".#...#.",
+      ".##.##.",
+      "...#...",
+    ]);
+  });
+  it("line horizontal and vertical are exact", () => {
+    const { f, p } = setup();
+    p.line(-3, 0, 2, 0, RED);
+    expect(rows(f, 0, 4, 8, 1)).toEqual([".######."]);
+    expect(count(f.color)).toBe(6);
+    clearFrame(f);
+    p.line(0, -3, 0, 2, RED);
+    expect(rows(f, 4, 0, 1, 8)).toEqual([".", "#", "#", "#", "#", "#", "#", "."]);
+    expect(count(f.color)).toBe(6);
+  });
+  it("line shallow slope is exact", () => {
+    const { f, p } = setup();
+    p.line(-3, 0, 3, 2, RED);
+    expect(rows(f, 0, 4, 8, 3)).toEqual([".###....", "....###.", ".......#"]);
+    expect(count(f.color)).toBe(7);
+  });
+  it("line covers the same cells forwards and reversed", () => {
+    const cases: [number, number, number, number][] = [
+      [-3, 0, 3, 2],
+      [-3, -2, 4, 1],
+      [0, 0, 5, 3],
+      [-2.5, 1.3, 3.2, -2.7],
+      [3, 3, 3, -3],
+    ];
+    for (const [x0, y0, x1, y1] of cases) {
+      const a = setup(16);
+      const b = setup(16);
+      a.p.line(x0, y0, x1, y1, RED);
+      b.p.line(x1, y1, x0, y0, RED);
+      expect(Array.from(b.f.color)).toEqual(Array.from(a.f.color));
+      expect(count(a.f.color)).toBeGreaterThan(0);
+    }
   });
   it("line diagonal is 1 px wide and endpoint-inclusive", () => {
     const { f, p } = setup();
