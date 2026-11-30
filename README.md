@@ -431,40 +431,6 @@ layers with a warning. The Pixi v8 adapter draws a code layer only when the host
 supplies its pixels (`slot.setBuffer(rgba)`); the runtime never evaluates the
 source itself. The particlr editor does so in a worker.
 
-## Code layers (`@particlr/runtime/code`)
-
-Schema 14 adds a second layer kind, `"code"`: a layer drawn by a short
-JavaScript function instead of a particle simulation. The `@particlr/runtime/code`
-subpath is the pixel-drawing toolkit behind it. It is pure, has no DOM
-dependency and runs in Node.
-
-```js
-function draw(p, t, ctx) {
-  p.clear();
-  p.glowRing(0, 0, 20, 2, ctx.palette.length - 1, 0.8);
-}
-```
-
-`draw(p, t, ctx)` must be a pure function of `t`, the normalized effect time in
-[0, 1). `ctx` is `{ seconds, duration, seed, rand, params, palette, width, height,
-looping }`; `ctx.rand` is a fresh seeded generator on every call. Coordinates put
-(0, 0) at the buffer centre, x right, y down. Colours are palette indices or an
-RGBA number. `ctx.palette` is the resolved ramp; it replaces a `palette(i)`
-helper.
-
-The exports of `src/code/index.ts`:
-
-- Frame and colour: `createFrame`, `clearFrame`, `parseHex`, `packRgba`,
-  `composite`, `renderCodeFrame`, `makeCtx`.
-- `Painter` calls: `set`, `get`, `clear`, `line`, `rect`, `circle`, `ellipse`,
-  `tri`, `arc`, `blend`, `disc`, `light`, `glow`, `glowLine`, `glowRing`, `shade`.
-- Helpers: `mulberry32`, `noise`, `ease`, `lerp`, `mix`, `fit`, `cycle`, `stream`.
-
-Playback in this release: the `pixi7`, `three` and `phaser` adapters skip code
-layers with a warning. The Pixi v8 adapter draws a code layer only when the host
-supplies its pixels (`slot.setBuffer(rgba)`); the runtime never evaluates the
-source itself. The particlr editor does that in a worker.
-
 ## Stepping semantics
 
 `step(dt)` is host-driven and defensive (tightened in 0.6.0):

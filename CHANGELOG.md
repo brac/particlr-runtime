@@ -22,6 +22,14 @@ Code layers. `schemaVersion` 14.
   They pointed at `src/` paths that are not in the tarball. No API or
   behaviour change.
 
+### Changed (types)
+
+- `Layer` is now `EmitterLayer | CodeLayer`. Code that reads emitter fields
+  (`emission`, `shape`, `particle` and the rest) from a `Layer` must narrow it
+  first with `isEmitterLayer(layer)` (or `isCodeLayer`).
+- `Effect.layers` now returns `ReadonlyArray<LayerSim | CodeLayerSlot>`. Narrow
+  each entry with `ls.kind === "emitter"` before using `LayerSim` members.
+
 ## 0.9.0 — 2026-11-02
 
 Pixel trails. Trails can keep their particle's colour and tint while fading,
