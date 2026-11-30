@@ -37,6 +37,7 @@ import { decodeBase64, IMAGE_DATA_URL_RE } from "../format/base64.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
+import type { LayerSim } from "../core/layerSim.js";
 // texgen/index.ts has zero pixi imports and is SHARED as-is with the v8 adapter
 // (never copied — Codebase facts, PIXI7_PLAN). We import the pure pixel-math
 // generator here and wrap it in a v7 Texture below.
@@ -222,6 +223,8 @@ export class PixiParticleRenderer {
 
   private readonly effect: Effect;
   private readonly views: LayerView[] = [];
+  /** The emitter layers, index-aligned with `views` (code layers are skipped). */
+  private readonly sims: LayerSim[] = [];
   private readonly loadTexture: (dataUrl: string) => Promise<Texture>;
   private destroyed = false;
 
@@ -233,6 +236,9 @@ export class PixiParticleRenderer {
     const pending: Promise<void>[] = [];
 
     for (const ls of effect.layers) {
+      // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
+      if (ls.kind === "code") continue;
+      this.sims.push(ls);
       const layer = ls.layer;
       const fb = layer.texture.frames;
       const resolved = this.resolveTexture(layer.texture.ref, effect.doc);
@@ -354,7 +360,7 @@ export class PixiParticleRenderer {
 
   /** Copy the current simulation frame onto the Pixi sprites. Call after step(). */
   sync(): void {
-    const layers = this.effect.layers;
+    const layers = this.sims;
     const ex = this.effect.emitterX;
     const ey = this.effect.emitterY;
     for (let i = 0; i < this.views.length; i++) {

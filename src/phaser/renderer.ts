@@ -330,6 +330,8 @@ export class PhaserParticleRenderer {
     const pending: Promise<void>[] = [];
 
     for (const ls of effect.layers) {
+      // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
+      if (ls.kind === "code") continue;
       const layer = ls.layer;
       const resolved = this.resolveTexture(layer.texture.ref, effect.doc);
       const blendIndex = webgl ? phaserBlendIndex(renderer, layer.blend) : 0;

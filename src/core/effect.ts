@@ -2,11 +2,12 @@
 // drives emission timing (§2.8), motion integration (via LayerSim.update), the
 // effect clock, prewarm (E5), dt clamping (E1/E2), and isDone (E6). This is the
 // same code path the editor preview and the shipped runtime both use (L4).
-import type { Layer, EmitterLayer, ScalarTrack, ParticleDoc, Shape, SubEmitterRef, ScalarParamDef, ColorParamDef, RGBAColor } from "../format/types.js";
+import type { Layer, ScalarTrack, ParticleDoc, Shape, SubEmitterRef, ScalarParamDef, ColorParamDef, RGBAColor } from "../format/types.js";
 import { MAX_BURST_CYCLES, isEmitterLayer } from "../format/types.js";
 import { deriveLayerSeed, mulberry32 } from "./prng.js";
 import { evalCurve } from "./tracks.js";
 import { LayerSim } from "./layerSim.js";
+import { CodeLayerSlot } from "./codeLayerSlot.js";
 
 // Sub-emitter event codes (schemaVersion 3, §0.2). Fixed integers folded into the
 // child-stream seed formula; also index which per-layer event scratch to consume.
@@ -74,7 +75,11 @@ const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 export class Effect {
   readonly doc: ParticleDoc;
+  /** Every layer in document order: a LayerSim or a CodeLayerSlot (v14). */
+  private readonly all: (LayerSim | CodeLayerSlot)[];
+  /** The emitter layers only, in document order. */
   private readonly sims: LayerSim[];
+  private readonly slots: CodeLayerSlot[];
   private effectSeed: number;
   private t = 0; // effect clock; kept in [0,duration) when looping
   private cycleStart = true; // first emission interval of a cycle uses an inclusive lower bound
@@ -185,15 +190,6 @@ export class Effect {
     if (!(doc.duration > 0)) {
       throw new Error("ParticleDoc.duration must be > 0 (run validateParticle first — the floor is 0.05s)");
     }
-    // Code layers (schemaVersion 14) are rendered by a CodeLayerSlot, not by a
-    // LayerSim; until that lands (phase 18c) refuse the document outright rather
-    // than drop the layer, because a dropped layer would shift every later layer's
-    // index (and so its derived seed and its renderer slot).
-    const layers: EmitterLayer[] = [];
-    for (const l of doc.layers) {
-      if (!isEmitterLayer(l)) throw new Error("code layers need CodeLayerSlot (phase 18c)");
-      layers.push(l);
-    }
     this.doc = doc;
     // Build the param store before runPrewarm (prewarm's advance() reads it).
     // Duplicate names (the validator rejects them via E31) resolve last-wins,
@@ -224,13 +220,22 @@ export class Effect {
     // so resolve the target set here, before the sims are built. Empty for every doc
     // with no inheriting ref, so no existing document allocates the columns.
     const inhColorTargets = new Set<string>();
-    for (const l of layers) {
-      const subs = l.subEmitters;
+    for (const l of doc.layers) {
+      const subs = isEmitterLayer(l) ? l.subEmitters : null;
       if (subs !== null) for (const s of subs) if (s.inheritColor) inhColorTargets.add(s.layerId);
     }
-    this.sims = layers.map(
-      (layer, i) => new LayerSim(layer, deriveLayerSeed(this.effectSeed, i), inhColorTargets.has(layer.id)),
-    );
+    // Code layers (schemaVersion 14) get a CodeLayerSlot at their DOCUMENT index,
+    // and every layer seeds from its document index, so an emitter-only document
+    // seeds exactly as before and a code layer never shifts a later layer's seed.
+    // `sims` stays the emitter-only list every sim loop walks.
+    this.all = doc.layers.map((layer, i) => {
+      const seed = deriveLayerSeed(this.effectSeed, i);
+      return isEmitterLayer(layer)
+        ? new LayerSim(layer, seed, inhColorTargets.has(layer.id))
+        : new CodeLayerSlot(layer, i, seed);
+    });
+    this.sims = this.all.filter((l): l is LayerSim => l.kind !== "code");
+    this.slots = this.all.filter((l): l is CodeLayerSlot => l.kind === "code");
     this.buildSubEmitterPlan();
     // A9: seed the sims' bound-knob multipliers from the authored defaults BEFORE
     // prewarm, so prewarm spawns and a pre-first-step render both honor them.
@@ -293,7 +298,9 @@ export class Effect {
         sim.captureInherit = entries.some(
           ({ entry }) => entry.inheritColor === true || entry.inheritSize === true || entry.inheritRotation === true,
         );
-        this.parents.push({ index, sim, entries });
+        // The seed index is the DOCUMENT index (code slots count), not `index`,
+        // which is the position in the emitter-only `sims` (the want* arrays).
+        this.parents.push({ index: this.all.indexOf(sim), sim, entries });
       }
     });
   }
@@ -497,6 +504,11 @@ export class Effect {
    * `Effect.reset()` needs no re-push — params persist by construction. */
   private pushParamMuls(): void {
     if (!this.hasParams) return;
+    // Code slots (v14) take the two layer-level render knobs, resolved the same way.
+    for (const s of this.slots) {
+      s.opacityMul = this.paramMul(s.layer.opacityParam ?? null);
+      s.tintMul = this.colorMul(s.layer.tintParam ?? null);
+    }
     for (const ls of this.sims) {
       ls.speedParamMul = this.paramMul(ls.layer.initial.speedParam);
       ls.lifeParamMul = this.paramMul(ls.layer.initial.lifeParam);
@@ -528,8 +540,19 @@ export class Effect {
     }
   }
 
-  get layers(): readonly LayerSim[] {
-    return this.sims;
+  /** One entry per document layer, index-aligned with `doc.layers`: a LayerSim
+   * for an emitter layer, a CodeLayerSlot for a code layer (v14). */
+  get layers(): ReadonlyArray<LayerSim | CodeLayerSlot> {
+    return this.all;
+  }
+  /** The code-layer slots, in document order (v14). */
+  codeSlots(): readonly CodeLayerSlot[] {
+    return this.slots;
+  }
+  /** `time / duration`: in [0,1) while looping; a one-shot reaches and stays at
+   * `>= 1` after its end. Lives here, not on the slot, because time is the effect's. */
+  normalizedTime(): number {
+    return this.t / this.doc.duration;
   }
   get particleCount(): number {
     let n = 0;
@@ -555,7 +578,8 @@ export class Effect {
     this.dtClampScale = 1; // no step in flight ⇒ the S-5 scale is the identity
     this.stepStartX = this.stepEndX = this.ex;
     this.stepStartY = this.stepEndY = this.ey;
-    this.sims.forEach((ls, i) => ls.reset(deriveLayerSeed(this.effectSeed, i)));
+    // Document index, so a code slot re-derives its seed (and drops its frame) too.
+    this.all.forEach((l, i) => l.reset(deriveLayerSeed(this.effectSeed, i)));
     // Re-arm the completion callback (this plan); onDone and _timeScale persist.
     this.doneFired = false;
     this.runPrewarm();

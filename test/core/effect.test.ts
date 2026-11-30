@@ -357,10 +357,10 @@ describe("Effect — code layers (schemaVersion 14, until phase 18c)", () => {
     scale: CODE_LAYER_LIMITS.defaultScale,
   };
 
-  it("Effect throws on a document with a code layer", () => {
-    expect(() => new Effect(makeDoc({ layers: [code] }))).toThrow("code layers need CodeLayerSlot (phase 18c)");
+  it("a code layer is kept in place as a slot, never dropped (phase 18c)", () => {
+    expect(new Effect(makeDoc({ layers: [code] })).layers.map((l) => l.kind)).toEqual(["code"]);
     // Mixed: the code layer is not silently dropped (that would shift layer indices).
-    expect(() => new Effect(makeDoc({ layers: [layer(), code] }))).toThrow("code layers need CodeLayerSlot (phase 18c)");
+    expect(new Effect(makeDoc({ layers: [layer(), code] })).layers.map((l) => l.kind)).toEqual(["emitter", "code"]);
   });
 
   it("an emitter layer with an absent kind still builds (pre-14 shape counts as emitter)", () => {

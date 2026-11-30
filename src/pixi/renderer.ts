@@ -10,6 +10,7 @@ import {
   Particle,
   ParticleContainer,
   Rectangle,
+  Sprite,
   Texture,
   type BLEND_MODES,
   type UniformGroup,
@@ -20,6 +21,7 @@ import { decodeBase64, IMAGE_DATA_URL_RE } from "../format/base64.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
+import type { CodeLayerSlot } from "../core/codeLayerSlot.js";
 import { generateBuiltinTexture, type TextureData } from "./textures.js";
 import { makeTrailView, setTrailTexture, syncTrailView, type TrailView } from "./trailMesh.js";
 import { makeDissolveShader } from "./dissolveShader.js";
@@ -153,6 +155,15 @@ interface LayerView {
   dissolveUniforms: UniformGroup | null;
 }
 
+/** A code layer's view (schemaVersion 14): one nearest-sampled Sprite over the
+ * slot's RGBA buffer. `version` is the slot `bufferVersion` last uploaded. */
+interface CodeView {
+  slot: CodeLayerSlot;
+  sprite: Sprite;
+  source: BufferImageSource;
+  version: number;
+}
+
 export interface PixiParticleRendererOptions {
   /** Reserved for future use (e.g. building GPU RenderTextures). */
   renderer?: unknown;
@@ -177,7 +188,10 @@ export class PixiParticleRenderer {
   readonly ready: Promise<void>;
 
   private readonly effect: Effect;
-  private readonly views: LayerView[] = [];
+  /** One view per document layer, index-aligned with `effect.layers`. */
+  private readonly views: (LayerView | CodeView)[] = [];
+  /** One root display object per document layer (see viewForLayer). */
+  private readonly roots: Container[] = [];
   private readonly loadTexture: (dataUrl: string) => Promise<Texture>;
   private destroyed = false;
 
@@ -189,6 +203,10 @@ export class PixiParticleRenderer {
     const pending: Promise<void>[] = [];
 
     for (const ls of effect.layers) {
+      if (ls.kind === "code") {
+        this.addCodeView(ls);
+        continue;
+      }
       const layer = ls.layer;
       const fb = layer.texture.frames;
       const resolved = this.resolveTexture(layer.texture.ref, effect.doc);
@@ -262,6 +280,11 @@ export class PixiParticleRenderer {
       // layers add an extra child, so a trail-null document's child order — and
       // every committed golden — is unchanged.
       let trail: TrailView | null = null;
+      // A trail layer's ribbon and sprites share one plain Container (identity
+      // transform, alpha 1, explicit blend on both children), so the layer has ONE
+      // root and `viewForLayer(i)` can hide it alone. Draw order inside it is
+      // unchanged: ribbon first, then the sprites.
+      let root: Container = pc;
       if (layer.trail !== null) {
         // Connect mode (v9): ONE ribbon of up to `max` points (verts = max·2,
         // segs = max−1) — makeTrailGeometry(1, max). Per-particle: `max` ribbons of
@@ -269,10 +292,13 @@ export class PixiParticleRenderer {
         // Stamps (v13) size 4 verts per stored point (makeTrailGeometryFor).
         const geom = makeTrailGeometryFor(layer.trail, max);
         trail = makeTrailView(geom, tex, blendOf(layer.blend));
-        this.container.addChild(trail.mesh);
+        root = new Container();
+        root.addChild(trail.mesh);
+        root.addChild(pc);
       }
 
-      this.container.addChild(pc);
+      this.container.addChild(root);
+      this.roots.push(root);
       const view: LayerView = {
         pc,
         particles,
@@ -305,7 +331,11 @@ export class PixiParticleRenderer {
     const ey = this.effect.emitterY;
     for (let i = 0; i < this.views.length; i++) {
       const ls = layers[i]!;
-      const view = this.views[i]!;
+      if (ls.kind === "code") {
+        this.syncCode(this.views[i] as CodeView, ex, ey);
+        continue;
+      }
+      const view = this.views[i] as LayerView;
       const enabled = ls.layer.enabled;
       const count = enabled ? ls.count : 0;
 
@@ -412,6 +442,64 @@ export class PixiParticleRenderer {
   }
 
   /**
+   * The root display object of document layer `i`: the ParticleContainer for an
+   * emitter layer, a Container holding the trail ribbon and the ParticleContainer
+   * for a trail layer, the Sprite for a code layer. Hiding it hides that layer
+   * alone (editor solo). Undefined past the last layer.
+   */
+  viewForLayer(i: number): Container {
+    return this.roots[i]!;
+  }
+
+  /** Build a code layer's Sprite (schemaVersion 14) and add it in document order. */
+  private addCodeView(slot: CodeLayerSlot): void {
+    const { width, height } = slot.layer;
+    // Straight-alpha bytes like every other buffer this adapter uploads
+    // (textureFromData), but sampled nearest so each cell stays a hard square.
+    const source = new BufferImageSource({
+      resource: new Uint8ClampedArray(width * height * 4),
+      width,
+      height,
+      alphaMode: "premultiply-alpha-on-upload",
+      scaleMode: "nearest",
+    });
+    const sprite = new Sprite(new Texture({ source }));
+    sprite.anchor.set(0.5);
+    sprite.scale.set(slot.layer.scale); // texture is width x height, so w*scale by h*scale
+    sprite.blendMode = blendOf(slot.layer.blend);
+    sprite.visible = false;
+    this.container.addChild(sprite);
+    this.roots.push(sprite);
+    this.views.push({ slot, sprite, source, version: 0 });
+  }
+
+  /** Per-frame code-layer update: re-upload only when the slot's frame changed. */
+  private syncCode(v: CodeView, ex: number, ey: number): void {
+    const slot = v.slot;
+    const layer = slot.layer;
+    if (v.version !== slot.bufferVersion) {
+      v.version = slot.bufferVersion;
+      if (slot.buffer !== null) {
+        v.source.resource = slot.buffer;
+        v.source.update();
+      }
+    }
+    const s = v.sprite;
+    s.visible = layer.enabled && slot.buffer !== null;
+    s.position.set(ex + layer.offset.x, ey + layer.offset.y);
+    const tm = slot.tintMul;
+    let a = slot.opacityMul ?? 1;
+    if (tm !== null) {
+      const ch = (c: number) => Math.max(0, Math.min(255, Math.round(c * 255)));
+      s.tint = (ch(tm.r) << 16) | (ch(tm.g) << 8) | ch(tm.b);
+      a *= tm.a;
+    } else {
+      s.tint = 0xffffff;
+    }
+    s.alpha = Math.max(0, Math.min(1, a));
+  }
+
+  /**
    * Keep `pc.particleChildren` equal to exactly the live prefix
    * `particles[0..count)`. The core pool is swap-compacted, so those are the
    * live particles in stable render order; dead slots are never in the container
@@ -456,6 +544,9 @@ export class PixiParticleRenderer {
     // built-ins; its module-scope cache in dissolveShader.ts owns its lifetime.
     this.destroyed = true;
     this.container.destroy({ children: true });
+    // A code layer's buffer source is owned by this renderer alone (never cached
+    // or shared, never bound by a ParticleContainer shader), so free it here.
+    for (const v of this.views) if ("slot" in v) v.source.destroy();
   }
 
   // --- textures ------------------------------------------------------------

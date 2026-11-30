@@ -21,6 +21,7 @@ export function stateHash(fx: Effect): string {
   // fold the clock (as float64 bytes)
   h = fnv1a(new Uint8Array(new Float64Array([fx.time]).buffer), h);
   for (const ls of fx.layers) {
+    if (ls.kind === "code") continue; // code slots (v14) hold no particles
     const count = ls.count;
     h = fnv1a(new Uint8Array(new Int32Array([count]).buffer), h);
     for (const f of POOL_FIELDS) {

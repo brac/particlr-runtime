@@ -16,6 +16,7 @@ export { buildPolylineSampler, PolylineSampler, flattenPolyline, POLYLINE_FLATTE
 export { ParticlePool } from "./pool.js";
 export { TrailStore } from "./trails.js";
 export { LayerSim } from "./layerSim.js";
+export { CodeLayerSlot } from "./codeLayerSlot.js";
 export {
   computeTrailGeometry,
   computeConnectGeometry,

@@ -22,6 +22,7 @@ import { BUILTIN_TEXTURE_IDS, type BuiltinTextureId } from "../format/types.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
+import type { LayerSim } from "../core/layerSim.js";
 import { makeSpriteMaterial } from "./materials.js";
 import { makeDissolveMaterial } from "./dissolveMaterial.js";
 import { makeTrailView, setTrailTexture, syncTrailView, type ThreeTrailView } from "./trailMesh.js";
@@ -96,6 +97,8 @@ export class ThreeParticleRenderer {
 
   private readonly effect: Effect;
   private readonly views: LayerView[] = [];
+  /** The emitter layers, index-aligned with `views` (code layers are skipped). */
+  private readonly sims: LayerSim[] = [];
   private readonly loadTexture: (dataUrl: string) => Promise<Texture>;
   private _billboard: boolean;
   private destroyed = false;
@@ -109,6 +112,9 @@ export class ThreeParticleRenderer {
     const pending: Promise<void>[] = [];
 
     for (const ls of effect.layers) {
+      // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
+      if (ls.kind === "code") continue;
+      this.sims.push(ls);
       const layer = ls.layer;
       const max = layer.emission.maxParticles;
       const resolved = this.resolveTexture(layer.texture.ref, effect.doc);
@@ -204,7 +210,7 @@ export class ThreeParticleRenderer {
 
   /** Copy the current simulation frame onto the Three instance buffers. Call after step(). */
   sync(): void {
-    const layers = this.effect.layers;
+    const layers = this.sims;
     const ex = this.effect.emitterX;
     const ey = this.effect.emitterY;
     for (let i = 0; i < this.views.length; i++) {

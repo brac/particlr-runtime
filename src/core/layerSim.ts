@@ -31,6 +31,8 @@ const SC_B: RGBA = { r: 0, g: 0, b: 0, a: 0 };
 const IC: RGBA = { r: 0, g: 0, b: 0, a: 0 };
 
 export class LayerSim {
+  /** Discriminant against CodeLayerSlot in `Effect.layers` (schemaVersion 14). */
+  readonly kind = "emitter" as const;
   readonly layer: EmitterLayer;
   readonly pool: ParticlePool;
   private rng: Rng;

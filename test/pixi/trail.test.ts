@@ -38,8 +38,13 @@ describe.skipIf(!hasPresets)("PixiParticleRenderer — per-particle trails (M9)"
     const v = viewOf(r, 0);
     const mesh = v.trail!.mesh;
     expect(mesh).toBeInstanceOf(Mesh);
-    const meshIdx = r.container.getChildIndex(mesh);
-    const pcIdx = r.container.getChildIndex(v.pc);
+    // Phase 18: a trail layer's mesh and container share one per-layer root
+    // (viewForLayer), so compare indices within that root.
+    const root = r.viewForLayer(0);
+    expect(mesh.parent).toBe(root);
+    expect(v.pc.parent).toBe(root);
+    const meshIdx = root.getChildIndex(mesh);
+    const pcIdx = root.getChildIndex(v.pc);
     expect(meshIdx).toBeLessThan(pcIdx); // behind = drawn first
     r.destroy();
   });
