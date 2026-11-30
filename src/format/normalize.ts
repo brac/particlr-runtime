@@ -32,7 +32,7 @@
 
 import type {
   ParticleDoc,
-  Layer,
+  EmitterLayer,
   Emission,
   InitialProps,
   Velocity,
@@ -98,7 +98,7 @@ const LAYER_NULLABLE_KEYS = Object.keys({
   attractor: true,
   subEmitters: true,
   trail: true,
-} satisfies Record<NullableKeys<Layer>, true>) as readonly (keyof Layer)[];
+} satisfies Record<NullableKeys<EmitterLayer>, true>) as readonly (keyof EmitterLayer)[];
 
 const EMISSION_NULLABLE_KEYS = Object.keys({
   rateOverTimeParam: true,
@@ -190,6 +190,9 @@ export function normalizeNullables(doc: unknown): unknown {
   if (Array.isArray(layers)) {
     for (const layer of layers) {
       if (!isObj(layer)) continue;
+      // A code layer (schemaVersion 14) has no nullable emitter fields; filling nulls
+      // there would manufacture emitter fields the validator rejects.
+      if (layer.kind === "code") continue;
       fillNulls(layer, LAYER_NULLABLE_KEYS);
 
       fillNulls(layer.emission, EMISSION_NULLABLE_KEYS);

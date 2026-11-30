@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "meta": {
     "name": "Explosion",
     "createdWith": "particlr@0.x",
@@ -13,6 +13,7 @@
     {
       "id": "flash",
       "name": "flash",
+      "kind": "emitter",
       "enabled": true,
       "blend": "add",
       "texture": {
@@ -141,6 +142,7 @@
     {
       "id": "fireball",
       "name": "fireball",
+      "kind": "emitter",
       "enabled": true,
       "blend": "add",
       "texture": {
@@ -288,6 +290,7 @@
     {
       "id": "smoke",
       "name": "smoke",
+      "kind": "emitter",
       "enabled": true,
       "blend": "normal",
       "texture": {

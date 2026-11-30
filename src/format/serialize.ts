@@ -217,11 +217,33 @@ const cDissolve = (v: unknown): unknown =>
         return d;
       });
 
+function cCodeLayer(o: Obj): Obj {
+  const l = orderKeys(o, [
+    "id",
+    "name",
+    "kind",
+    "enabled",
+    "blend",
+    "tintParam",
+    "opacityParam",
+    "offset",
+    "source",
+    "width",
+    "height",
+    "scale",
+  ]);
+  l.offset = map(l.offset, (off) => orderKeys(off, ["x", "y"]));
+  return l;
+}
+
 function cLayer(v: unknown): unknown {
   return map(v, (o) => {
+    if (o.kind === "code") return cCodeLayer(o);
     const l = orderKeys(o, [
       "id",
       "name",
+      // schemaVersion 14: the layer kind discriminant, directly after name.
+      "kind",
       "enabled",
       "blend",
       "texture",
@@ -342,6 +364,8 @@ function canonicalize(doc: ParticleDoc): Obj {
     // A9 (schemaVersion 6): effect-scoped params, after seed (like duration/seed).
     "params",
     "textures",
+    // schemaVersion 14: the code-layer colour ramp, after textures.
+    "palette",
     "layers",
   ]);
   d.meta = map(d.meta, (m) => orderKeys(m, ["name", "createdWith", "notes"]));

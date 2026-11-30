@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "meta": {
     "name": "Unknowns",
     "createdWith": "particlr@0.x",
@@ -14,6 +14,7 @@
     {
       "id": "l1",
       "name": "layer",
+      "kind": "emitter",
       "enabled": true,
       "blend": "normal",
       "texture": {

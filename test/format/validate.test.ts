@@ -34,7 +34,7 @@ describe("validateParticle — document rules", () => {
   });
 
   it("refuses a newer schemaVersion (E11)", () => {
-    expect(firstCode(makeDoc({ schemaVersion: 14 as 13 }))).toBe("newer-version");
+    expect(firstCode(makeDoc({ schemaVersion: 15 as 14 }))).toBe("newer-version");
   });
 
   it("rejects duration below the 0.05 floor (E13)", () => {

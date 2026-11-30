@@ -190,7 +190,24 @@ export const MIGRATIONS: Record<number, (doc: any) => any> = {
     schemaVersion: 13,
     layers: Array.isArray(doc.layers) ? doc.layers.map(migrateLayer12to13) : doc.layers,
   }),
+  // v13 -> v14: code layers (phase 18). Layers become a `kind`-discriminated union;
+  // every existing layer gains `kind: "emitter"` (spread-defaults-FIRST so a present
+  // value is never clobbered) and nothing else changes, so a migrated v13 document
+  // simulates byte-identically. `palette` is optional and left absent. E11 now
+  // refuses v15. Pinned by the inertness test (codelayer-schema.test.ts).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  13: (doc: any) => ({
+    ...doc,
+    schemaVersion: 14,
+    layers: Array.isArray(doc.layers) ? doc.layers.map(migrateLayer13to14) : doc.layers,
+  }),
 };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function migrateLayer13to14(l: any): any {
+  if (l === null || typeof l !== "object") return l;
+  return { kind: "emitter", ...l };
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function migrateLayer12to13(l: any): any {

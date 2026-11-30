@@ -201,4 +201,41 @@ const unknowns = {
 
 writeFileSync(resolve(dir, "explosion.prt"), serializeParticle(toV3(explosion)));
 writeFileSync(resolve(dir, "unknowns.prt"), serializeParticle(toV3(unknowns)));
-console.log("wrote explosion.prt, unknowns.prt");
+// schemaVersion 14: two code layers, an emitter layer and a document palette.
+const explosionV14 = toV3(explosion);
+const codeLayerDoc = {
+  ...explosionV14,
+  meta: { name: "Code layers", createdWith: "particlr@0.x", notes: "Two code layers, an emitter, and a palette." },
+  palette: ["#140c1c", "#442434", "#854c30", "#d04648", "#d27d2c", "#dad45e", "#deeed6", "#ffffff"],
+  layers: [
+    {
+      kind: "code",
+      id: "glyph",
+      name: "glyph",
+      enabled: true,
+      blend: "add",
+      offset: { x: 0, y: -12 },
+      source: "function draw(p, t, ctx) {\n  p.clear();\n  p.disc(0, 0, 6 + 4 * Math.sin(t * Math.PI * 2), 5, 1);\n}\n",
+      width: 32,
+      height: 32,
+      scale: 4,
+    },
+    {
+      kind: "code",
+      id: "ring",
+      name: "ring",
+      enabled: false,
+      blend: "normal",
+      tintParam: null,
+      opacityParam: null,
+      offset: { x: 0, y: 0 },
+      source: "function draw(p, t, ctx) {\n  p.circle(0, 0, 10, 3, false);\n}\n",
+      width: 64,
+      height: 64,
+      scale: 2,
+    },
+    { ...explosionV14.layers[0]!, id: "emit" },
+  ],
+} as unknown as ParticleDoc;
+writeFileSync(resolve(dir, "code-layer.prt"), serializeParticle(codeLayerDoc));
+console.log("wrote explosion.prt, unknowns.prt, code-layer.prt");

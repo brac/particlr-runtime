@@ -8,7 +8,7 @@ const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures")
 const read = (name: string) => readFileSync(resolve(fixtures, name), "utf8");
 
 describe("byte-stable round-trip (Gate 0)", () => {
-  for (const name of ["explosion.prt", "unknowns.prt"]) {
+  for (const name of ["explosion.prt", "unknowns.prt", "code-layer.prt"]) {
     it(`${name}: serializeParticle(parseParticle(text)) === text`, () => {
       const text = read(name);
       const parsed = parseParticle(text);
@@ -27,6 +27,18 @@ describe("byte-stable round-trip (Gate 0)", () => {
     for (const marker of ["metaExtra", "textureExtra", "trackExtra", "emissionExtra", "keyExtra", "layerExtra", "futureField"]) {
       expect(reserialized).toContain(marker);
     }
+  });
+
+  it("code-layer.prt (two code layers, an emitter, a palette) round-trips to identical JSON", () => {
+    const text = read("code-layer.prt");
+    const parsed = parseParticle(text);
+    expect(parsed.ok).toBe(true);
+    const doc = parsed.doc as ParticleDoc;
+    expect(doc.schemaVersion).toBe(14);
+    expect(doc.palette).toHaveLength(8);
+    expect(doc.layers.map((l) => l.kind)).toEqual(["code", "code", "emitter"]);
+    expect(JSON.parse(serializeParticle(doc))).toEqual(JSON.parse(text));
+    expect(serializeParticle(doc)).toBe(text);
   });
 
   it("explosion.prt has three layers and validates cleanly", () => {

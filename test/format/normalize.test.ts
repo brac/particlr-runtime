@@ -83,7 +83,7 @@ describe("C3 — migrateLayer2to3 injects subEmitters/trail null", () => {
   it("parses ok and constructs + steps an Effect", () => {
     const parsed = parseParticle(v2doc());
     expect(parsed.ok).toBe(true);
-    expect(parsed.doc!.schemaVersion).toBe(13);
+    expect(parsed.doc!.schemaVersion).toBe(14);
     const fx = new Effect(parsed.doc!, { seed: 99 });
     expect(() => { for (let i = 0; i < 5; i++) fx.step(1 / 60); }).not.toThrow();
   });

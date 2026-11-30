@@ -26,6 +26,7 @@ import {
   type TrailStyle,
 } from "./types.js";
 import { decodeBase64, IMAGE_DATA_URL_RE } from "./base64.js";
+import { CODE_LAYER_LIMITS, EMITTER_ONLY_KEYS } from "./codeLayer.js";
 
 export interface ValidationIssue {
   path: string;
@@ -46,6 +47,8 @@ interface Ctx {
   // Cross-layer state for sub-emitter reference checks (schemaVersion 3),
   // built in a first pass before any layer is validated.
   layerIds: Set<string>;
+  // Ids of `kind: "code"` layers (schemaVersion 14): never valid sub-emitter targets.
+  codeLayerIds: Set<string>;
   layerSubEmittersNull: Map<string, boolean>; // id -> subEmitters === null
   layerContinuous: Map<string, boolean>; // id -> emits continuously (rate not constant-0)
   // Declared `params` names (schemaVersion 6, A9), collected before layers so the
@@ -990,6 +993,8 @@ function checkSubEmitters(ctx: Ctx, v: unknown, path: string, selfId: string): v
       err(ctx, `${sp}.layerId`, "a layer cannot sub-emit into itself");
     } else if (!ctx.layerIds.has(s.layerId)) {
       err(ctx, `${sp}.layerId`, `layerId "${s.layerId}" does not match any layer`);
+    } else if (ctx.codeLayerIds.has(s.layerId)) {
+      err(ctx, `${sp}.layerId`, `sub-emitter target "${s.layerId}" is a code layer; only emitter layers can be targets`);
     } else if (ctx.layerSubEmittersNull.get(s.layerId) === false) {
       err(ctx, `${sp}.layerId`, `sub-emitter target "${s.layerId}" itself has sub-emitters (depth 1 only)`);
     } else if (ctx.layerContinuous.get(s.layerId) === true) {
@@ -1010,11 +1015,48 @@ function checkSubEmitters(ctx: Ctx, v: unknown, path: string, selfId: string): v
   });
 }
 
+// A `kind`-discriminated layer (schemaVersion 14). An ABSENT kind is tolerated as
+// "emitter" (a hand-built doc may omit it; the migration and the serializer always
+// write it), the E43 / E46 absent-default precedent. Any other value is an error.
 function checkLayer(ctx: Ctx, v: unknown, path: string): void {
   if (!isObject(v)) {
     err(ctx, path, "must be a Layer object");
     return;
   }
+  if (v.kind === undefined || v.kind === "emitter") {
+    checkEmitterLayer(ctx, v, path);
+  } else if (v.kind === "code") {
+    checkCodeLayer(ctx, v, path);
+  } else {
+    err(ctx, `${path}.kind`, `kind must be "emitter" or "code"`, "bad-layer-kind");
+  }
+}
+
+function checkCodeLayer(ctx: Ctx, v: Record<string, unknown>, path: string): void {
+  const L = CODE_LAYER_LIMITS;
+  if (!isStr(v.id) || v.id.length === 0) err(ctx, `${path}.id`, "id must be a non-empty string");
+  if (!isStr(v.name)) err(ctx, `${path}.name`, "name must be a string");
+  if (!isBool(v.enabled)) err(ctx, `${path}.enabled`, "enabled must be a boolean");
+  checkEnum(ctx, v.blend, BLEND_MODES, `${path}.blend`);
+  checkParamBinding(ctx, v.opacityParam, `${path}.opacityParam`, "scalar");
+  checkParamBinding(ctx, v.tintParam, `${path}.tintParam`, "color");
+  checkVec2(ctx, v.offset, `${path}.offset`);
+  if (!isStr(v.source)) err(ctx, `${path}.source`, "source must be a string");
+  else if (v.source.length > L.maxSourceLength)
+    err(ctx, `${path}.source`, `source must be at most ${L.maxSourceLength} characters`, "code-source-too-long");
+  for (const key of ["width", "height"] as const) {
+    const n = v[key];
+    if (!isInt(n) || n < L.minSize || n > L.maxSize)
+      err(ctx, `${path}.${key}`, `${key} must be an integer in [${L.minSize}, ${L.maxSize}]`);
+  }
+  if (!isInt(v.scale) || v.scale < L.minScale || v.scale > L.maxScale)
+    err(ctx, `${path}.scale`, `scale must be an integer in [${L.minScale}, ${L.maxScale}]`);
+  for (const key of EMITTER_ONLY_KEYS) {
+    if (v[key] !== undefined) err(ctx, `${path}.${key}`, `${key} is an emitter field and is not allowed on a code layer`, "code-layer-emitter-field");
+  }
+}
+
+function checkEmitterLayer(ctx: Ctx, v: Record<string, unknown>, path: string): void {
   if (!isStr(v.id) || v.id.length === 0) err(ctx, `${path}.id`, "id must be a non-empty string");
   if (!isStr(v.name)) err(ctx, `${path}.name`, "name must be a string");
   if (!isBool(v.enabled)) err(ctx, `${path}.enabled`, "enabled must be a boolean");
@@ -1182,6 +1224,7 @@ export function validateParticle(input: unknown): ValidationResult {
     duration: 0,
     looping: false,
     layerIds: new Set(),
+    codeLayerIds: new Set(),
     layerSubEmittersNull: new Map(),
     layerContinuous: new Map(),
     paramNames: new Set(),
@@ -1308,6 +1351,20 @@ export function validateParticle(input: unknown): ValidationResult {
     }
   }
 
+  // palette (schemaVersion 14): optional, 2 to 32 "#rrggbb" entries (dark to bright).
+  if (input.palette !== undefined) {
+    const L = CODE_LAYER_LIMITS;
+    if (!Array.isArray(input.palette)) {
+      err(ctx, "palette", "palette must be an array of #rrggbb strings");
+    } else {
+      if (input.palette.length < L.minPalette || input.palette.length > L.maxPalette)
+        err(ctx, "palette", `palette must have ${L.minPalette} to ${L.maxPalette} entries`);
+      input.palette.forEach((c, i) => {
+        if (!isStr(c) || !/^#[0-9a-fA-F]{6}$/.test(c)) err(ctx, `palette[${i}]`, "palette entry must be a #rrggbb string");
+      });
+    }
+  }
+
   // layers (E14: 0 is valid; max 8 — schemaVersion 3 raised the cap from 4 to
   // fit sub-emitter children). A first pass registers ids + sub-emitter/emission
   // status so cross-layer reference checks (checkSubEmitters) can resolve.
@@ -1322,6 +1379,7 @@ export function validateParticle(input: unknown): ValidationResult {
         // arbitrary layer.
         if (ctx.layerIds.has(l.id)) err(ctx, `layers[${i}].id`, `duplicate layer id "${l.id}"`);
         ctx.layerIds.add(l.id);
+        if (l.kind === "code") ctx.codeLayerIds.add(l.id);
         ctx.layerSubEmittersNull.set(l.id, l.subEmitters === null || l.subEmitters === undefined);
         ctx.layerContinuous.set(l.id, emitsContinuously(l.emission));
       }

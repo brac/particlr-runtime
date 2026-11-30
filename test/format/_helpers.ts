@@ -1,11 +1,12 @@
-import type { ParticleDoc, Layer } from "../../src/index.js";
+import type { ParticleDoc, EmitterLayer } from "../../src/index.js";
 
 // A complete, valid single-layer document used as the base for validation
 // tests. Each test clones and mutates one field to isolate one rule.
-export function makeLayer(overrides: Partial<Layer> = {}): Layer {
+export function makeLayer(overrides: Partial<EmitterLayer> = {}): EmitterLayer {
   return {
     id: "l1",
     name: "layer",
+    kind: "emitter",
     enabled: true,
     blend: "add",
     texture: { ref: "circle-soft", frames: null },
@@ -75,7 +76,7 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
 
 export function makeDoc(overrides: Partial<ParticleDoc> = {}): ParticleDoc {
   return {
-    schemaVersion: 13,
+    schemaVersion: 14,
     meta: { name: "Test", createdWith: "particlr@0.x", notes: "" },
     duration: 1.2,
     looping: true,

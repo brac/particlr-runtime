@@ -523,9 +523,12 @@ export interface DissolveConfig {
   edgeColor: RGBAColor | null;
 }
 
-export interface Layer {
+/** An emitter layer: the particle simulation layer (schemaVersion 14 names the
+ * kind; every pre-14 layer is one). */
+export interface EmitterLayer {
   id: string;
   name: string;
+  kind: "emitter";
   enabled: boolean;
   blend: BlendMode;
   texture: TextureRef;
@@ -603,6 +606,33 @@ export interface Layer {
   trail: TrailConfig | null;
 }
 
+/** A code layer (schemaVersion 14): a pixel-art draw function, `draw(p, t, ctx)`,
+ * rendered to a `width` by `height` cell buffer scaled up by `scale`. Carries none
+ * of the emitter fields (the validator rejects them). See FORMAT_SPEC "Code layers". */
+export interface CodeLayer {
+  id: string;
+  name: string;
+  kind: "code";
+  enabled: boolean;
+  blend: BlendMode;
+  tintParam?: string | null;
+  opacityParam?: string | null;
+  /** Placement of the buffer centre relative to the emitter origin. */
+  offset: Vec2;
+  /** JavaScript source that defines a function named `draw`. */
+  source: string;
+  /** Buffer size in cells, integers in [1, 256]. */
+  width: number;
+  height: number;
+  /** Integer upscale of each cell, in [1, 16]. */
+  scale: number;
+}
+
+export type Layer = EmitterLayer | CodeLayer;
+
+export const isEmitterLayer = (l: Layer): l is EmitterLayer => l.kind !== "code";
+export const isCodeLayer = (l: Layer): l is CodeLayer => l.kind === "code";
+
 export interface ParticleMeta {
   name: string;
   createdWith: string;
@@ -644,7 +674,7 @@ export interface ColorParamDef {
 export type ParamDef = ScalarParamDef | ColorParamDef;
 
 export interface ParticleDoc {
-  schemaVersion: 13;
+  schemaVersion: 14;
   meta: ParticleMeta;
   duration: number;
   looping: boolean;
@@ -654,6 +684,9 @@ export interface ParticleDoc {
   params: ParamDef[];
   /** "user:<name>" data URLs, keyed by <name> (plan §2.11). */
   textures?: Record<string, string>;
+  /** Colour ramp for code layers (schemaVersion 14): 2 to 32 `#rrggbb` entries,
+   * dark to bright. Absent = the built-in default ramp (`resolvePalette`). */
+  palette?: string[];
   layers: Layer[];
 }
 
@@ -706,4 +739,4 @@ export const MAX_BURSTS = 32;
 export const MAX_TRACK_KEYS = 64;
 
 /** Current schema version this build understands. */
-export const CURRENT_SCHEMA_VERSION = 13;
+export const CURRENT_SCHEMA_VERSION = 14;

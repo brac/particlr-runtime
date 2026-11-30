@@ -7,7 +7,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 13
+          "const": 14
         },
         "meta": {
           "$ref": "#/definitions/ParticleMeta"
@@ -34,6 +34,13 @@
             "type": "string"
           },
           "description": "\"user:<name>\" data URLs, keyed by <name> (plan §2.11)."
+        },
+        "palette": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Colour ramp for code layers (schemaVersion 14): 2 to 32 `#rrggbb` entries, dark to bright. Absent = the built-in default ramp (`resolvePalette`)."
         },
         "layers": {
           "type": "array",
@@ -158,6 +165,16 @@
       "description": "RGBA color, each channel in [0,1] (schemaVersion 3)."
     },
     "Layer": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/EmitterLayer"
+        },
+        {
+          "$ref": "#/definitions/CodeLayer"
+        }
+      ]
+    },
+    "EmitterLayer": {
       "type": "object",
       "properties": {
         "id": {
@@ -165,6 +182,10 @@
         },
         "name": {
           "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "emitter"
         },
         "enabled": {
           "type": "boolean"
@@ -377,6 +398,7 @@
       "required": [
         "id",
         "name",
+        "kind",
         "enabled",
         "blend",
         "texture",
@@ -403,7 +425,8 @@
         "attractor",
         "subEmitters",
         "trail"
-      ]
+      ],
+      "description": "An emitter layer: the particle simulation layer (schemaVersion 14 names the kind; every pre-14 layer is one)."
     },
     "BlendMode": {
       "type": "string",
@@ -1824,6 +1847,71 @@
         "multiply"
       ],
       "description": "How a non-null `trail.color` combines with the particle colour (schemaVersion 13, PIXEL_TRAILS D1). `\"replace\"`: the gradient rgb replaces the particle rgb (the pre-v13 behaviour). `\"multiply\"`: gradient rgb x the particle's current rgb (which already carries tint and opacity). Alpha is gradient alpha x particle alpha in both."
+    },
+    "CodeLayer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "code"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "blend": {
+          "$ref": "#/definitions/BlendMode"
+        },
+        "tintParam": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opacityParam": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offset": {
+          "$ref": "#/definitions/Vec2",
+          "description": "Placement of the buffer centre relative to the emitter origin."
+        },
+        "source": {
+          "type": "string",
+          "description": "JavaScript source that defines a function named `draw`."
+        },
+        "width": {
+          "type": "number",
+          "description": "Buffer size in cells, integers in [1, 256]."
+        },
+        "height": {
+          "type": "number"
+        },
+        "scale": {
+          "type": "number",
+          "description": "Integer upscale of each cell, in [1, 16]."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "enabled",
+        "blend",
+        "offset",
+        "source",
+        "width",
+        "height",
+        "scale"
+      ],
+      "description": "A code layer (schemaVersion 14): a pixel-art draw function, `draw(p, t, ctx)`, rendered to a `width` by `height` cell buffer scaled up by `scale`. Carries none of the emitter fields (the validator rejects them). See FORMAT_SPEC \"Code layers\"."
     }
   }
 }

@@ -32,7 +32,7 @@ describe("FORMAT_SPEC edge cases — locked outcomes", () => {
   });
 
   it("E11: a newer schemaVersion is refused (never best-effort parsed)", () => {
-    const r = parseParticle({ ...makeDoc(), schemaVersion: 14 as 13 });
+    const r = parseParticle({ ...makeDoc(), schemaVersion: 15 as 14 });
     expect(r.ok).toBe(false);
     expect(r.errors[0]?.code).toBe("newer-version");
   });

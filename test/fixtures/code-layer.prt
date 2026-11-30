@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 14,
+  "meta": {
+    "name": "Code layers",
+    "createdWith": "particlr@0.x",
+    "notes": "Two code layers, an emitter, and a palette."
+  },
+  "duration": 1.2,
+  "looping": true,
+  "seed": 1337,
+  "params": [],
+  "palette": [
+    "#140c1c",
+    "#442434",
+    "#854c30",
+    "#d04648",
+    "#d27d2c",
+    "#dad45e",
+    "#deeed6",
+    "#ffffff"
+  ],
+  "layers": [
+    {
+      "id": "glyph",
+      "name": "glyph",
+      "kind": "code",
+      "enabled": true,
+      "blend": "add",
+      "offset": {
+        "x": 0,
+        "y": -12
+      },
+      "source": "function draw(p, t, ctx) {\n  p.clear();\n  p.disc(0, 0, 6 + 4 * Math.sin(t * Math.PI * 2), 5, 1);\n}\n",
+      "width": 32,
+      "height": 32,
+      "scale": 4
+    },
+    {
+      "id": "ring",
+      "name": "ring",
+      "kind": "code",
+      "enabled": false,
+      "blend": "normal",
+      "tintParam": null,
+      "opacityParam": null,
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "source": "function draw(p, t, ctx) {\n  p.circle(0, 0, 10, 3, false);\n}\n",
+      "width": 64,
+      "height": 64,
+      "scale": 2
+    },
+    {
+      "id": "emit",
+      "name": "flash",
+      "kind": "emitter",
+      "enabled": true,
+      "blend": "add",
+      "texture": {
+        "ref": "circle-soft",
+        "frames": null
+      },
+      "emission": {
+        "rateOverTime": {
+          "mode": "constant",
+          "value": 0
+        },
+        "rateOverTimeParam": null,
+        "rateOverDistance": null,
+        "rateOverDistanceParam": null,
+        "bursts": [
+          {
+            "time": 0,
+            "count": 1,
+            "spread": 0,
+            "cycles": 1,
+            "interval": 0,
+            "probability": 1
+          }
+        ],
+        "delay": 0,
+        "prewarm": false,
+        "maxParticles": 4
+      },
+      "shape": {
+        "kind": "point",
+        "emitFrom": "volume"
+      },
+      "space": "local",
+      "inheritVelocity": 0,
+      "attractorInfluence": 0,
+      "initial": {
+        "life": {
+          "mode": "constant",
+          "value": 0.15
+        },
+        "lifeParam": null,
+        "speed": {
+          "mode": "constant",
+          "value": 0
+        },
+        "speedParam": null,
+        "size": {
+          "mode": "constant",
+          "value": 140
+        },
+        "sizeParam": null,
+        "rotation": {
+          "mode": "constant",
+          "value": 0
+        },
+        "angularVelocity": {
+          "mode": "constant",
+          "value": 0
+        }
+      },
+      "overLifetime": {
+        "size": {
+          "mode": "curve",
+          "keys": [
+            {
+              "t": 0,
+              "v": 1,
+              "ease": "easeOut"
+            },
+            {
+              "t": 1,
+              "v": 0.2
+            }
+          ]
+        },
+        "color": {
+          "keys": [
+            {
+              "t": 0,
+              "r": 1,
+              "g": 1,
+              "b": 0.9,
+              "a": 1
+            },
+            {
+              "t": 1,
+              "r": 1,
+              "g": 0.8,
+              "b": 0.4,
+              "a": 0
+            }
+          ]
+        },
+        "rotation": null,
+        "velocity": {
+          "gravity": {
+            "x": 0,
+            "y": 0
+          },
+          "gravityParam": null,
+          "drag": null,
+          "speedMultiplier": null,
+          "x": null,
+          "y": null,
+          "orbital": null,
+          "radial": null
+        }
+      },
+      "limitVelocity": null,
+      "noise": null,
+      "wind": null,
+      "bySpeed": null,
+      "byEmitterSpeed": null,
+      "startColor": null,
+      "randomFlip": null,
+      "tintParam": null,
+      "opacityParam": null,
+      "render": null,
+      "dissolve": null,
+      "collision": null,
+      "killZones": null,
+      "attractor": null,
+      "subEmitters": null,
+      "trail": null
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 // Public surface of the .prt format layer.
 export * from "./types.js";
+export { CODE_LAYER_LIMITS, DEFAULT_PALETTE, resolvePalette } from "./codeLayer.js";
 export { parseParticle, type ParseResult } from "./parse.js";
 export { normalizeNullables } from "./normalize.js";
 export { serializeParticle } from "./serialize.js";
