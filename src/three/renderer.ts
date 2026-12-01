@@ -15,11 +15,20 @@ import {
   InstancedBufferAttribute,
   BufferAttribute,
   DynamicDrawUsage,
+  NearestFilter,
   type Texture,
 } from "three";
 import type { Flipbook, ParticleDoc } from "../format/types.js";
 import { BUILTIN_TEXTURE_IDS, type BuiltinTextureId } from "../format/types.js";
-import { codeLayerSkippedWarning } from "../format/codeLayer.js";
+import {
+  codeFingerprint,
+  codeLayerFrozenParamWarning,
+  codeLayerLiveUnsupportedWarning,
+  codeLayerNoBakedWarning,
+  codeLayerStaleBakeWarning,
+} from "../format/codeLayer.js";
+import { bakedFrameIndex, frozenParams } from "../core/codeBaked.js";
+import type { CodeLayerSlot } from "../core/codeLayerSlot.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
@@ -70,6 +79,22 @@ interface LayerView {
   trail: ThreeTrailView | null;
 }
 
+/** A baked code layer (schemaVersion 15): ONE instance of the sprite pipeline
+ * above. aFrame picks the sheet cell, uCols/uRows window the UVs (row-major from
+ * the top-left, v = 0 at the top under flipY = false), aSize and uAspect make
+ * the quad width*scale by height*scale. Three never runs live code. */
+interface CodeView {
+  slot: CodeLayerSlot;
+  mesh: Mesh;
+  geometry: InstancedBufferGeometry;
+  material: LayerView["material"];
+  attrs: LayerAttrs;
+  /** False while decoding or after a failed decode. */
+  ready: boolean;
+  warnedLive: boolean;
+  frozenWarned: Set<string>;
+}
+
 export interface ThreeParticleRendererOptions {
   /** Default false: quads live in the group's local XY plane. */
   billboard?: boolean;
@@ -81,8 +106,25 @@ export interface ThreeParticleRendererOptions {
   loadTexture?: (dataUrl: string) => Promise<Texture>;
 }
 
+type I = InstancedBufferAttribute;
+
 function makeInstancedAttr(max: number, itemSize: number): InstancedBufferAttribute {
   return new InstancedBufferAttribute(new Float32Array(max * itemSize), itemSize).setUsage(DynamicDrawUsage);
+}
+
+/** The shared unit quad plus the seven per-instance attributes, sized for `max`
+ * instances, with instanceCount 0. Emitter layers and code layers both use it. */
+function makeQuadGeometry(max: number): { geometry: InstancedBufferGeometry; attrs: LayerAttrs } {
+  const geometry = new InstancedBufferGeometry();
+  geometry.setAttribute("position", QUAD_POS);
+  geometry.setAttribute("uv", QUAD_UV);
+  geometry.setIndex(QUAD_INDEX);
+  const list = [2, 1, 4, 1, 1, 1, 1].map((n) => makeInstancedAttr(max, n));
+  const names = ["aInstPos", "aSize", "aColor", "aFrame", "aStretch", "aAngle", "aFlip"];
+  list.forEach((a, i) => geometry.setAttribute(names[i]!, a));
+  geometry.instanceCount = 0;
+  const [instPos, size, color, frame, stretch, angle, flip] = list as [I, I, I, I, I, I, I];
+  return { geometry, attrs: { instPos, size, color, frame, stretch, angle, flip, list } };
 }
 
 export class ThreeParticleRenderer {
@@ -98,8 +140,10 @@ export class ThreeParticleRenderer {
 
   private readonly effect: Effect;
   private readonly views: LayerView[] = [];
-  /** The emitter layers, index-aligned with `views` (code layers are skipped). */
+  /** The emitter layers, index-aligned with `views` (code layers live in `codes`). */
   private readonly sims: LayerSim[] = [];
+  /** Baked code layers, in document order. */
+  private readonly codes: CodeView[] = [];
   private readonly loadTexture: (dataUrl: string) => Promise<Texture>;
   private _billboard: boolean;
   private destroyed = false;
@@ -113,9 +157,11 @@ export class ThreeParticleRenderer {
     const pending: Promise<void>[] = [];
 
     for (const ls of effect.layers) {
-      // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
+      // Code layers (schemaVersion 15) play their baked frames; live code is
+      // Pixi v8 only, so a live hook warns in sync() and plays baked too.
       if (ls.kind === "code") {
-        this.warnings.push(codeLayerSkippedWarning(ls.layer.name));
+        const load = this.addCode(ls);
+        if (load) pending.push(load);
         continue;
       }
       this.sims.push(ls);
@@ -123,31 +169,7 @@ export class ThreeParticleRenderer {
       const max = layer.emission.maxParticles;
       const resolved = this.resolveTexture(layer.texture.ref, effect.doc);
       const tex = resolved.tex;
-
-      const geometry = new InstancedBufferGeometry();
-      geometry.setAttribute("position", QUAD_POS);
-      geometry.setAttribute("uv", QUAD_UV);
-      geometry.setIndex(QUAD_INDEX);
-
-      const attrs: LayerAttrs = {
-        instPos: makeInstancedAttr(max, 2),
-        size: makeInstancedAttr(max, 1),
-        color: makeInstancedAttr(max, 4),
-        frame: makeInstancedAttr(max, 1),
-        stretch: makeInstancedAttr(max, 1),
-        angle: makeInstancedAttr(max, 1),
-        flip: makeInstancedAttr(max, 1),
-        list: [],
-      };
-      attrs.list = [attrs.instPos, attrs.size, attrs.color, attrs.frame, attrs.stretch, attrs.angle, attrs.flip];
-      geometry.setAttribute("aInstPos", attrs.instPos);
-      geometry.setAttribute("aSize", attrs.size);
-      geometry.setAttribute("aColor", attrs.color);
-      geometry.setAttribute("aFrame", attrs.frame);
-      geometry.setAttribute("aStretch", attrs.stretch);
-      geometry.setAttribute("aAngle", attrs.angle);
-      geometry.setAttribute("aFlip", attrs.flip);
-      geometry.instanceCount = 0;
+      const { geometry, attrs } = makeQuadGeometry(max);
 
       // Dissolve (Task 9): a layer with a non-null dissolve module gets the
       // erosion material instead of the plain sprite material. Every other
@@ -209,7 +231,7 @@ export class ThreeParticleRenderer {
   }
   set billboard(v: boolean) {
     this._billboard = v;
-    for (const view of this.views) view.material.uniforms.uBillboard!.value = v ? 1 : 0;
+    for (const view of [...this.views, ...this.codes]) view.material.uniforms.uBillboard!.value = v ? 1 : 0;
   }
 
   /** Copy the current simulation frame onto the Three instance buffers. Call after step(). */
@@ -217,6 +239,7 @@ export class ThreeParticleRenderer {
     const layers = this.sims;
     const ex = this.effect.emitterX;
     const ey = this.effect.emitterY;
+    for (const v of this.codes) this.syncCode(v, ex, ey);
     for (let i = 0; i < this.views.length; i++) {
       const ls = layers[i]!;
       const view = this.views[i]!;
@@ -324,6 +347,101 @@ export class ThreeParticleRenderer {
         this.root.remove(view.trail.mesh);
       }
     }
+    for (const v of this.codes) {
+      v.geometry.dispose();
+      v.material.dispose();
+      this.root.remove(v.mesh);
+    }
+  }
+
+  // --- code layers ---------------------------------------------------------
+
+  /** Build a baked code layer's mesh in document order (Object3D.id order is
+   * paint order for coplanar transparent meshes, see the trail note above) and
+   * start its sheet decode. No baked frames: warn once and add nothing. */
+  private addCode(slot: CodeLayerSlot): Promise<void> | null {
+    const layer = slot.layer;
+    const baked = layer.baked;
+    if (!baked) {
+      this.warnings.push(codeLayerNoBakedWarning(layer.name));
+      return null;
+    }
+    if (baked.fingerprint !== codeFingerprint(layer.source)) this.warnings.push(codeLayerStaleBakeWarning(layer.name));
+    const { geometry, attrs } = makeQuadGeometry(1);
+    geometry.instanceCount = 1;
+    // A cell is width x height: aSize is the quad width, uAspect its height ratio.
+    attrs.size.array[0] = layer.width * layer.scale;
+    attrs.stretch.array[0] = 1;
+    const material = makeSpriteMaterial(builtinTexture("circle-soft"), layer.blend);
+    material.uniforms.uBillboard!.value = this._billboard ? 1 : 0;
+    const mesh = new Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    this.root.add(mesh);
+    const v: CodeView = { slot, mesh, geometry, material, attrs, ready: false, warnedLive: false, frozenWarned: new Set() };
+    this.codes.push(v);
+    // Same decoder and cache as user textures (and the host's `loadTexture`).
+    const cached = cachedUserTexture(baked.image);
+    if (cached) {
+      this.applyBaked(v, cached);
+      return null;
+    }
+    return this.loadTexture(baked.image).then(
+      (tex) => {
+        cacheUserTexture(baked.image, tex);
+        if (!this.destroyed) this.applyBaked(v, tex);
+      },
+      () => {
+        this.warnings.push(`Code layer "${layer.name}": baked frames could not be decoded.`);
+      },
+    );
+  }
+
+  /** Bind the decoded sheet, sampled nearest with no mipmaps. Set in place: a
+   * baked sheet's data URL belongs to its code layer, never to a particle texture. */
+  private applyBaked(v: CodeView, sheet: Texture): void {
+    if (sheet.magFilter !== NearestFilter || sheet.minFilter !== NearestFilter || sheet.generateMipmaps) {
+      sheet.magFilter = sheet.minFilter = NearestFilter;
+      sheet.generateMipmaps = false;
+      sheet.needsUpdate = true;
+    }
+    v.material.uniforms.uTexture!.value = sheet;
+    this.applyFlipbookUniforms(v.material, sheet, v.slot.layer.baked!);
+    v.ready = true;
+  }
+
+  /** Per-frame baked code layer: pick the cell for the effect's normalized time,
+   * hide on -1 or while decoding, and give the one-time warnings. */
+  private syncCode(v: CodeView, ex: number, ey: number): void {
+    const { slot, attrs, mesh } = v;
+    const layer = slot.layer;
+    const baked = layer.baked!;
+    const fx = this.effect;
+    if (slot.live !== null && !v.warnedLive) {
+      v.warnedLive = true;
+      this.warnings.push(codeLayerLiveUnsupportedWarning(layer.name));
+    }
+    let k = -1;
+    if (layer.enabled) {
+      if (baked.params.length > 0) {
+        for (const p of frozenParams(fx, slot)) {
+          if (v.frozenWarned.has(p)) continue;
+          v.frozenWarned.add(p);
+          this.warnings.push(codeLayerFrozenParamWarning(layer.name, p));
+        }
+      }
+      if (v.ready) k = bakedFrameIndex(fx.normalizedTime(), baked.frames, fx.doc.looping);
+    }
+    mesh.visible = k >= 0;
+    mesh.position.set(ex + layer.offset.x, -(ey + layer.offset.y), 0);
+    const tm = slot.tintMul;
+    const c = attrs.color.array;
+    c[0] = tm ? tm.r : 1;
+    c[1] = tm ? tm.g : 1;
+    c[2] = tm ? tm.b : 1;
+    c[3] = Math.max(0, Math.min(1, (slot.opacityMul ?? 1) * (tm ? tm.a : 1)));
+    attrs.frame.array[0] = k;
+    this.uploadAttrs(attrs, 1);
   }
 
   // --- textures ------------------------------------------------------------
@@ -387,7 +505,7 @@ export class ThreeParticleRenderer {
    * uAspect` px tall. `fb === null` (no flipbook, or a still-placeholder user
    * sheet) means a 1x1 grid — the whole texture is the frame.
    */
-  private applyFlipbookUniforms(material: LayerView["material"], tex: Texture, fb: Flipbook | null): void {
+  private applyFlipbookUniforms(material: LayerView["material"], tex: Texture, fb: Pick<Flipbook, "cols" | "rows"> | null): void {
     const cols = fb ? fb.cols : 1;
     const rows = fb ? fb.rows : 1;
     // `Texture.image` is typed `unknown` (three's generic default) even

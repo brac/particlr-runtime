@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { parseParticle, resolvePalette, type Effect, type CodeLayerSlot, type ParticleDoc } from "../src/index.js";
 import { createFrame, renderCodeFrame, type DrawFn } from "../src/code/index.js";
+import { decodeRgbaPng, encodeRgbaPng } from "./_png.js";
 
 const fixturePath = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures/code-layer-baked.prt");
 
@@ -53,6 +54,28 @@ export function cropRgba(
     for (let i = 0; i < w * 4; i++) out[row * w * 4 + i] = rgba[((y + row) * sheetWidth + x) * 4 + i]!;
   }
   return out;
+}
+
+/** Re-pack code layer `index`'s baked sheet into a `cols x rows` grid (cells
+ * stay row-major from the top-left), so frame selection across rows is tested
+ * too: the fixture's sheets are single rows. Mutates `doc`. */
+export function regridBaked(doc: ParticleDoc, index: number, cols: number, rows: number): void {
+  const l = doc.layers[index]!;
+  if (l.kind !== "code" || !l.baked) throw new Error("not a baked code layer");
+  const b = l.baked;
+  const { width: sw, rgba } = decodeRgbaPng(b.image);
+  const w = l.width;
+  const h = l.height;
+  const out = new Uint8Array(cols * w * rows * h * 4);
+  for (let k = 0; k < b.frames; k++) {
+    const cell = cropRgba(rgba, sw, (k % b.cols) * w, Math.floor(k / b.cols) * h, w, h);
+    const ox = (k % cols) * w;
+    const oy = Math.floor(k / cols) * h;
+    for (let row = 0; row < h; row++) out.set(cell.subarray(row * w * 4, (row + 1) * w * 4), ((oy + row) * cols * w + ox) * 4);
+  }
+  b.image = encodeRgbaPng(cols * w, rows * h, out);
+  b.cols = cols;
+  b.rows = rows;
 }
 
 /** The RGBA of pixel (px, py) in a `w`-wide buffer, as a 4-element array. */
