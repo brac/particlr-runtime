@@ -29,12 +29,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
-      - run: npm test
+      # Build BEFORE test. src/phaser/plugin.ts imports "@particlr/runtime" by
+      # package name (on purpose: the Phaser bundle shares the game's core). In
+      # the monorepo the root vitest config aliases that name to src/; here it
+      # self-resolves through package.json "exports" to dist/, which must exist.
+      # Running test first failed every mirror push from 0.8.0 to 0.10.0.
       - run: npm run build
+      - run: npm test
       - run: npm run size
