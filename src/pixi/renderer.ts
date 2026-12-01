@@ -565,7 +565,8 @@ export class PixiParticleRenderer {
     let tex: Texture | null = null;
 
     const live = slot.live;
-    if (live !== null) {
+    // A disabled layer never runs its draw; it is hidden below either way.
+    if (live !== null && layer.enabled) {
       // Render only when the hook, the clock, a param or the seed moved (a paused
       // effect re-shows the cached frame). A throwing draw clears slot.live and
       // returns null.

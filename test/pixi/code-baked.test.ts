@@ -245,6 +245,26 @@ describe("PixiParticleRenderer: baked code layers (schema 15)", () => {
     r.destroy();
   });
 
+  it("a disabled layer never runs its live draw, and runs it once enabled", async () => {
+    const { fx, r, ring } = setup();
+    await r.ready;
+    const s = r.viewForLayer(0) as Sprite;
+    let calls = 0;
+    ring.live = { render: () => (calls++, new Uint8ClampedArray(12 * 12 * 4).fill(50)) };
+    ring.layer.enabled = false;
+    stepTo(fx, 0.3);
+    r.sync();
+    stepTo(fx, 0.4);
+    r.sync();
+    expect(calls).toBe(0);
+    expect(s.renderable).toBe(false);
+    ring.layer.enabled = true;
+    r.sync();
+    expect(calls).toBe(1);
+    expect(s.renderable).toBe(true);
+    r.destroy();
+  });
+
   it("with the clock stopped, setParam and reset(seed) re-render live on the next sync", async () => {
     const { fx, r, ring } = setup();
     await r.ready;

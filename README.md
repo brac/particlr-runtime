@@ -456,7 +456,9 @@ console.log(live.warnings);
 ```
 
 `attachLiveCode(effect, module, { budgetMs })` sets `slot.live` on every code
-layer whose id is in the file and whose code fingerprint matches the `.prt`.
+layer whose id is in the file and whose code fingerprint matches the `.prt`,
+enabled or not (a disabled layer never runs its draw, and plays live once
+enabled).
 The Pixi v8 adapter then draws those layers from their code each frame, with the
 effect's current params. Everything else plays baked, and the handle says why:
 

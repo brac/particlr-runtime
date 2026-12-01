@@ -56,8 +56,9 @@ export function attachLiveCode(effect: Effect, mod: LiveCodeModule, opts?: { bud
   }
   const doc = effect.doc;
   for (const slot of effect.codeSlots()) {
+    // Every code layer, enabled or not: a layer enabled later must play live,
+    // and the adapter skips the draw while it is disabled.
     const layer = slot.layer;
-    if (!layer.enabled) continue;
     const entry = Object.prototype.hasOwnProperty.call(mod.layers, layer.id) ? mod.layers[layer.id] : undefined;
     if (!entry || typeof entry.draw !== "function") {
       warnings.push(liveCodeMissingWarning(layer.name));

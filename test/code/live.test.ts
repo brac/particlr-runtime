@@ -154,13 +154,14 @@ describe("attachLiveCode", () => {
     expect(h.warnings.length).toBe(1);
   });
 
-  it("a disabled code layer is skipped without a warning", () => {
+  it("a code layer disabled at attach time is attached too, so enabling it later plays live", () => {
     const doc = load();
     (doc.layers[1] as CodeLayer).enabled = false;
     const fx = new Effect(doc);
-    const h = attachLiveCode(fx, moduleOf(doc, { ring: blank }));
+    const h = attachLiveCode(fx, moduleOf(doc, { ring: blank, bolt: blank }));
     expect(h.warnings).toEqual([]);
-    expect(h.liveLayerIds()).toEqual(["ring"]);
+    expect(h.liveLayerIds()).toEqual(["ring", "bolt"]);
+    expect(codeSlots(fx)[1]!.live).not.toBeNull();
   });
 
   it("a throwing draw warns once with the message, drops to baked, and returns null", () => {
