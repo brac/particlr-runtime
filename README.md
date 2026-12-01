@@ -425,11 +425,60 @@ The call list, as exported from `src/code/index.ts`:
 - `Painter` calls: `set`, `get`, `clear`, `line`, `rect`, `circle`, `ellipse`, `tri`,
   `arc`, `blend`, `disc`, `light`, `glow`, `glowLine`, `glowRing`, `shade`.
 - Helpers: `mulberry32`, `noise`, `ease`, `lerp`, `mix`, `fit`, `cycle`, `stream`.
+- Live code: `attachLiveCode`, `CODE_LIVE_BUDGET_MS`, the `liveCode*Warning` texts,
+  and the types `LiveCodeModule`, `LiveCodeHandle`, `LiveHook` (below).
 
-Playback in this release: the `pixi7`, `three` and `phaser` adapters skip code
-layers with a warning. The Pixi v8 adapter draws a code layer only when the host
-supplies its pixels (`slot.setBuffer(rgba)`); the runtime never evaluates the
-source itself. The particlr editor does so in a worker.
+### Code layers in games
+
+The runtime never evaluates a code layer's source text. A game plays a code
+layer in one of two ways.
+
+**Baked (the default).** When the particlr editor exports a `.prt` (schema 15),
+it renders every code layer into a PNG sheet of frames stored on the layer
+(`layer.baked`). Every adapter (Pixi v8, Pixi v7, Three.js, Phaser 4) plays those
+frames: no user code runs in the game. Baked frames use every param at its
+default, so an adapter warns once per layer and param when a baked layer reads a
+param you have moved with `setParam`. It also warns once when the frames are out
+of date with the layer's code (re-export from the editor), and hides a code layer
+that has no baked frames, with a warning.
+
+**Live (Pixi v8 only for now).** For a code layer that reacts to live params,
+download the `.js` file the editor offers beside the `.prt` (`boom.code.js`) and
+import it with the rest of your game code:
+
+```js
+import { attachLiveCode } from "@particlr/runtime/code";
+import liveCode from "./boom.code.js";
+
+const fx = new Effect(doc);
+const live = attachLiveCode(fx, liveCode); // { warnings, liveLayerIds(), detach() }
+console.log(live.warnings);
+```
+
+`attachLiveCode(effect, module, { budgetMs })` sets `slot.live` on every code
+layer whose id is in the file and whose code fingerprint matches the `.prt`.
+The Pixi v8 adapter then draws those layers from their code each frame, with the
+effect's current params. Everything else plays baked, and the handle says why:
+
+- a layer missing from the file, or a file that does not match the layer's code,
+  warns once and plays baked;
+- a draw that throws warns once with the message, and the layer plays baked from
+  then on;
+- a draw slower than `budgetMs` (default 4, the editor's budget,
+  `CODE_LIVE_BUDGET_MS`) warns once with the measured time and keeps drawing.
+
+A one-shot effect draws nothing after its end, live or baked. The Pixi v7,
+Three.js and Phaser adapters play baked frames even when `slot.live` is set, and
+warn once that live code is Pixi v8 only for now.
+
+The generated file is a strict-mode ES module, so code that only works in sloppy
+mode (for example assigning to an undeclared variable) throws there and the layer
+plays baked. The hooks belong to one `Effect`: after you create a new `Effect`
+(for a new instance or a reloaded document), call `attachLiveCode` on it again.
+`effect.reset()` keeps them. `detach()` removes them.
+
+A host that renders the pixels itself can still hand them to the Pixi v8 adapter
+with `slot.setBuffer(rgba)`; a live hook takes precedence over it.
 
 ## Stepping semantics
 
