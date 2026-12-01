@@ -65,8 +65,8 @@ function run(doc: ParticleDoc): { hash: string; colors: number[]; positions: num
 }
 
 describe("v12 -> v13 migration (trail colorMode + style)", () => {
-  it("CURRENT_SCHEMA_VERSION is 14", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(14);
+  it("CURRENT_SCHEMA_VERSION is 15", () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(15);
   });
 
   it("fills colorMode:replace and style:ribbon into a non-null trail; leaves null trails alone", () => {
@@ -74,7 +74,7 @@ describe("v12 -> v13 migration (trail colorMode + style)", () => {
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     const doc = m.doc as ParticleDoc;
-    expect(doc.schemaVersion).toBe(14);
+    expect(doc.schemaVersion).toBe(15);
     expect(doc.layers[0]!.trail!.colorMode).toBe("replace");
     expect(doc.layers[0]!.trail!.style).toBe("ribbon");
     expect(doc.layers[1]!.trail).toBeNull();
@@ -103,9 +103,9 @@ describe("v12 -> v13 migration (trail colorMode + style)", () => {
     expect(a).toEqual(b);
   });
 
-  it("refuses a v15 document (E11)", () => {
+  it("refuses a v16 document (E11)", () => {
     const d = clone(trailDoc()) as any;
-    d.schemaVersion = 15;
+    d.schemaVersion = 16;
     expect(migrateToCurrent(d).ok).toBe(false);
     expect(parseParticle(JSON.stringify(d)).ok).toBe(false);
   });

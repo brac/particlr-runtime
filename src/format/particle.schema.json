@@ -7,7 +7,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 14
+          "const": 15
         },
         "meta": {
           "$ref": "#/definitions/ParticleMeta"
@@ -1896,6 +1896,14 @@
         "scale": {
           "type": "number",
           "description": "Integer upscale of each cell, in [1, 16]."
+        },
+        "bakeFps": {
+          "type": "number",
+          "description": "Frame rate the editor bakes at (schemaVersion 15), in [1, 60]; absent = 30."
+        },
+        "baked": {
+          "$ref": "#/definitions/CodeLayerBaked",
+          "description": "Pre-rendered frames (schemaVersion 15); absent = not baked."
         }
       },
       "required": [
@@ -1907,6 +1915,49 @@
         "source"
       ],
       "description": "A code layer (schemaVersion 14): a pixel-art draw function, `draw(p, t, ctx)`, rendered to a `width` by `height` cell buffer scaled up by `scale`. Carries none of the emitter fields (the validator rejects them). See FORMAT_SPEC \"Code layers\"."
+    },
+    "CodeLayerBaked": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "PNG data URL of the sheet, `cols * width` by `rows * height` pixels."
+        },
+        "frames": {
+          "type": "number"
+        },
+        "cols": {
+          "type": "number"
+        },
+        "rows": {
+          "type": "number"
+        },
+        "fps": {
+          "type": "number",
+          "description": "Rate the frames were baked at, in (0, 60]."
+        },
+        "fingerprint": {
+          "type": "string",
+          "description": "`codeFingerprint(source)` at bake time."
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`codeParamReads(source)` at bake time: sorted, unique, may hold `\"*\"`."
+        }
+      },
+      "required": [
+        "image",
+        "frames",
+        "cols",
+        "rows",
+        "fps",
+        "fingerprint",
+        "params"
+      ],
+      "description": "A code layer's baked frames (schemaVersion 15): one PNG sheet of `frames` cells laid out row-major in a `cols` by `rows` grid, one pixel per cell, straight alpha. Frame `k` shows normalized time `k / frames`. See FORMAT_SPEC \"Baked frames\"."
     }
   }
 }

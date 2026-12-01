@@ -231,8 +231,12 @@ function cCodeLayer(o: Obj): Obj {
     "width",
     "height",
     "scale",
+    // schemaVersion 15: bake frame rate and baked frames, after scale.
+    "bakeFps",
+    "baked",
   ]);
   l.offset = map(l.offset, (off) => orderKeys(off, ["x", "y"]));
+  l.baked = map(l.baked, (b) => orderKeys(b, ["image", "frames", "cols", "rows", "fps", "fingerprint", "params"]));
   return l;
 }
 

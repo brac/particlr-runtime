@@ -626,6 +626,27 @@ export interface CodeLayer {
   height: number;
   /** Integer upscale of each cell, in [1, 16]. */
   scale: number;
+  /** Frame rate the editor bakes at (schemaVersion 15), in [1, 60]; absent = 30. */
+  bakeFps?: number;
+  /** Pre-rendered frames (schemaVersion 15); absent = not baked. */
+  baked?: CodeLayerBaked;
+}
+
+/** A code layer's baked frames (schemaVersion 15): one PNG sheet of `frames`
+ * cells laid out row-major in a `cols` by `rows` grid, one pixel per cell, straight
+ * alpha. Frame `k` shows normalized time `k / frames`. See FORMAT_SPEC "Baked frames". */
+export interface CodeLayerBaked {
+  /** PNG data URL of the sheet, `cols * width` by `rows * height` pixels. */
+  image: string;
+  frames: number;
+  cols: number;
+  rows: number;
+  /** Rate the frames were baked at, in (0, 60]. */
+  fps: number;
+  /** `codeFingerprint(source)` at bake time. */
+  fingerprint: string;
+  /** `codeParamReads(source)` at bake time: sorted, unique, may hold `"*"`. */
+  params: string[];
 }
 
 export type Layer = EmitterLayer | CodeLayer;
@@ -674,7 +695,7 @@ export interface ColorParamDef {
 export type ParamDef = ScalarParamDef | ColorParamDef;
 
 export interface ParticleDoc {
-  schemaVersion: 14;
+  schemaVersion: 15;
   meta: ParticleMeta;
   duration: number;
   looping: boolean;
@@ -739,4 +760,4 @@ export const MAX_BURSTS = 32;
 export const MAX_TRACK_KEYS = 64;
 
 /** Current schema version this build understands. */
-export const CURRENT_SCHEMA_VERSION = 14;
+export const CURRENT_SCHEMA_VERSION = 15;

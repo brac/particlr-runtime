@@ -48,18 +48,19 @@ function toV13(v14: any): any {
 }
 
 describe("v13 -> v14 migration (layer kind)", () => {
-  it("CURRENT_SCHEMA_VERSION is 14", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(14);
+  it("CURRENT_SCHEMA_VERSION is 15", () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(15);
   });
 
   it("migrates v13 to v14 filling kind emitter on every layer, nothing else changed", () => {
+    // The fixture is current (v15); the chain runs on through the inert 14 to 15 step.
     const v14 = readFixture("explosion.prt");
     const v13 = toV13(v14);
     const m = migrateToCurrent(clone(v13));
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     const expected = clone(v13);
-    expected.schemaVersion = 14;
+    expected.schemaVersion = CURRENT_SCHEMA_VERSION;
     for (const l of expected.layers) l.kind = "emitter";
     expect(m.doc).toEqual(expected);
     expect(m.doc).toEqual(v14);
@@ -88,9 +89,9 @@ describe("v13 -> v14 migration (layer kind)", () => {
     expect(stateHash(new Effect(m.doc as ParticleDoc, { seed: 1 }))).toBe(stateHash(new Effect(v14, { seed: 1 })));
   });
 
-  it("refuses a v15 document (E11)", () => {
+  it("refuses a v16 document (E11)", () => {
     const d = clone(codeDoc()) as any;
-    d.schemaVersion = 15;
+    d.schemaVersion = 16;
     expect(migrateToCurrent(d).ok).toBe(false);
   });
 });

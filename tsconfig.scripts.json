@@ -6,5 +6,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["scripts/gen-schema.ts", "test/fixtures/_generate.ts"]
+  "include": ["scripts/gen-schema.ts", "scripts/bake-code-fixture.ts", "test/fixtures/_generate.ts"]
 }

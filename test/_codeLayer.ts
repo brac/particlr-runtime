@@ -24,4 +24,4 @@ export function withCodeLayer(doc: ParticleDoc, name: string): ParticleDoc {
 }
 
 export const skippedWarning = (name: string): string =>
-  `Code layer "${name}" skipped: this renderer does not draw code layers yet.`;
+  `Code layer "${name}" has no baked frames: export it from the particlr editor to play it here.`;

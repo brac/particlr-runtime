@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 15,
+  "meta": {
+    "name": "Code layers baked",
+    "createdWith": "particlr@0.x",
+    "notes": "Two code layers with real baked sheets. Regenerate with: npx tsx packages/runtime/scripts/bake-code-fixture.ts"
+  },
+  "duration": 1,
+  "looping": true,
+  "seed": 4242,
+  "params": [
+    {
+      "kind": "scalar",
+      "name": "charge",
+      "default": 1.5,
+      "min": 0,
+      "max": 3
+    }
+  ],
+  "palette": [
+    "#0b0b1a",
+    "#22224a",
+    "#3a3a8c",
+    "#5a4fcf",
+    "#7f7fff",
+    "#a0c4ff",
+    "#d0e8ff",
+    "#ffffff"
+  ],
+  "layers": [
+    {
+      "id": "ring",
+      "name": "ring",
+      "kind": "code",
+      "enabled": true,
+      "blend": "normal",
+      "tintParam": null,
+      "opacityParam": null,
+      "offset": {
+        "x": 0,
+        "y": -8
+      },
+      "source": "function draw(p, t, ctx) {\n  p.circle(0, 0, 1 + 4 * t, 6, { outline: true });\n  const a = t * Math.PI * 2;\n  p.set(Math.round(5 * Math.cos(a)), Math.round(5 * Math.sin(a)), ctx.palette.length - 1, 1);\n}\n",
+      "width": 12,
+      "height": 12,
+      "scale": 2,
+      "bakeFps": 4,
+      "baked": {
+        "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAMCAYAAAAkuj5RAAAAVklEQVR42mNgGAX0Af////8/pD1w4cUg8wCxDgKpg6lFZg8JB+GSI8ouUnyK7CBSzaWJB3A5CFtGIsZBMH2kOIiQI4n2xJCMgWGRB0ZcKTTk64GBqikB1UXCEYfgzHEAAAAASUVORK5CYII=",
+        "frames": 4,
+        "cols": 4,
+        "rows": 1,
+        "fps": 4,
+        "fingerprint": "792eb280",
+        "params": []
+      }
+    },
+    {
+      "id": "bolt",
+      "name": "bolt",
+      "kind": "code",
+      "enabled": true,
+      "blend": "add",
+      "tintParam": null,
+      "opacityParam": null,
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "source": "function draw(p, t, ctx) {\n  const r = 1 + 3 * ctx.params.charge * Math.abs(Math.sin(t * Math.PI));\n  p.disc(0, 0, r, 5, 1);\n  for (let i = 0; i < 6; i++) {\n    const a = ctx.rand() * Math.PI * 2;\n    p.line(0, 0, Math.cos(a) * 7, Math.sin(a) * 7, 7, 0.5 + 0.5 * ctx.rand());\n  }\n  p.set(-7 + (Math.floor(ctx.seconds * 14) % 15), 7, 3, 1);\n}\n",
+      "width": 16,
+      "height": 16,
+      "scale": 4,
+      "bakeFps": 8,
+      "baked": {
+        "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAAQCAYAAADeWHeIAAABl0lEQVR42u2YQW6DMBBFc4Puegn2SBwg625R1z1AjpATkBMgeZkVp5h9b8ElWPzGkoksF5sxHqc0sSXLIPE8zPfMYHM4lFaa2wCg8C/Kw7TCvyb/NE0RjorQKcLVjMcItlKEXhFGRYAZ9X31CPu7+ATsIYoV4aIIgxlrpvA273a9GGt8G+B1b3PaT/V/V1Xg9uJvitDoMZI7ecQ/Mdirh70vwkrmg9GrHPYl/JfQXzqLdZ8U4Yv50rVmAllUr5RdrPDwlWNT5jl8n8N+qv8S+v+a5FayzorwviHyJseBiROJptzdRVwQ4BJgO/vZwAJ0Hn5k8mMO+6n+S+jvi6JzZAA0nihuGOywkkUDt/yGvsUeHkweOeyn+i+hf6kApQKUPUDZAzgBsCUQrBdoYnm927UdsBxhnwI8PPsUEOBZp4At9iX8l9B/sQLETiLFz+dgLq/P2VpkN4PMNes/wFIGWtdtTvup/ovo78t87iR74HWZtUTv5vsIvrcWcJzvH2X/z/STKv2F/0f858d38m9DiTmedZ49+/QDUAt12xC9+n4AAAAASUVORK5CYII=",
+        "frames": 8,
+        "cols": 8,
+        "rows": 1,
+        "fps": 8,
+        "fingerprint": "f1261733",
+        "params": [
+          "charge"
+        ]
+      }
+    }
+  ]
+}

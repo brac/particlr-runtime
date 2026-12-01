@@ -34,7 +34,7 @@ describe("byte-stable round-trip (Gate 0)", () => {
     const parsed = parseParticle(text);
     expect(parsed.ok).toBe(true);
     const doc = parsed.doc as ParticleDoc;
-    expect(doc.schemaVersion).toBe(14);
+    expect(doc.schemaVersion).toBe(15);
     expect(doc.palette).toHaveLength(8);
     expect(doc.layers.map((l) => l.kind)).toEqual(["code", "code", "emitter"]);
     expect(JSON.parse(serializeParticle(doc))).toEqual(JSON.parse(text));

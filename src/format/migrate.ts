@@ -201,6 +201,12 @@ export const MIGRATIONS: Record<number, (doc: any) => any> = {
     schemaVersion: 14,
     layers: Array.isArray(doc.layers) ? doc.layers.map(migrateLayer13to14) : doc.layers,
   }),
+  // v14 -> v15: baked frames on code layers (phase 19). `bakeFps` and `baked` are
+  // optional and stay absent, so the step only stamps the version: a migrated v14
+  // document is identical apart from the literal. E11 now refuses v16. Pinned by
+  // the inertness test (codebaked-schema.test.ts).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  14: (doc: any) => ({ ...doc, schemaVersion: 15 }),
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

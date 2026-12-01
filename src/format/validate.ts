@@ -26,7 +26,7 @@ import {
   type TrailStyle,
 } from "./types.js";
 import { decodeBase64, IMAGE_DATA_URL_RE } from "./base64.js";
-import { CODE_LAYER_LIMITS, EMITTER_ONLY_KEYS } from "./codeLayer.js";
+import { CODE_BAKE_LIMITS, CODE_LAYER_LIMITS, EMITTER_ONLY_KEYS } from "./codeLayer.js";
 
 export interface ValidationIssue {
   path: string;
@@ -1056,6 +1056,36 @@ function checkCodeLayer(ctx: Ctx, v: Record<string, unknown>, path: string): voi
   for (const key of EMITTER_ONLY_KEYS) {
     if (v[key] !== undefined) err(ctx, `${path}.${key}`, `${key} is an emitter field and is not allowed on a code layer`, "code-layer-emitter-field");
   }
+  // schemaVersion 15: bake frame rate and baked frames (FORMAT_SPEC "Baked frames").
+  const B = CODE_BAKE_LIMITS;
+  if (v.bakeFps !== undefined && (!isNum(v.bakeFps) || v.bakeFps < B.minFps || v.bakeFps > B.maxFps))
+    err(ctx, `${path}.bakeFps`, `bakeFps must be a number in [${B.minFps}, ${B.maxFps}]`, "code-bake-fps");
+  if (v.baked !== undefined) checkBaked(ctx, v.baked, `${path}.baked`, isInt(v.width) ? v.width : L.defaultSize, isInt(v.height) ? v.height : L.defaultSize);
+}
+
+function checkBaked(ctx: Ctx, b: unknown, path: string, w: number, h: number): void {
+  const B = CODE_BAKE_LIMITS;
+  const bad = (p: string, m: string): void => err(ctx, p, m, "code-baked");
+  if (!isObject(b)) return bad(path, "baked must be an object");
+  const { image, frames, cols, rows, fps, fingerprint, params } = b;
+  if (!isStr(image) || !/^data:image\/png;base64,/i.test(image) || image.length > B.maxImageChars)
+    bad(`${path}.image`, `image must be a PNG data URL of at most ${B.maxImageChars} characters`);
+  let ints = true;
+  for (const [k, n] of [["frames", frames], ["cols", cols], ["rows", rows]] as const) {
+    if (!isInt(n) || n < 1) {
+      bad(`${path}.${k}`, `${k} must be an integer >= 1`);
+      ints = false;
+    }
+  }
+  if (ints) {
+    const f = frames as number, c = cols as number, r = rows as number;
+    if (c * r < f || (r - 1) * c >= f) bad(path, "cols * rows must hold frames with no empty last row");
+    if (c * w > B.maxSheet || r * h > B.maxSheet) bad(path, `sheet must be at most ${B.maxSheet} pixels on a side`);
+  }
+  if (!isNum(fps) || fps <= 0 || fps > B.maxFps) bad(`${path}.fps`, `fps must be a number in (0, ${B.maxFps}]`);
+  if (!isStr(fingerprint) || !/^[0-9a-f]{8}$/.test(fingerprint)) bad(`${path}.fingerprint`, "fingerprint must be 8 lowercase hex characters");
+  if (!Array.isArray(params) || !params.every((p, i) => isStr(p) && p !== "" && (i === 0 || (params[i - 1] as string) < p)))
+    bad(`${path}.params`, "params must be a sorted array of unique non-empty strings");
 }
 
 function checkEmitterLayer(ctx: Ctx, v: Record<string, unknown>, path: string): void {

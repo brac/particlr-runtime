@@ -76,7 +76,7 @@ export function makeLayer(overrides: Partial<EmitterLayer> = {}): EmitterLayer {
 
 export function makeDoc(overrides: Partial<ParticleDoc> = {}): ParticleDoc {
   return {
-    schemaVersion: 14,
+    schemaVersion: 15,
     meta: { name: "Test", createdWith: "particlr@0.x", notes: "" },
     duration: 1.2,
     looping: true,
