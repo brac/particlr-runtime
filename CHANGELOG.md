@@ -1,6 +1,47 @@
 # Changelog — @particlr/runtime
 
-## 0.10.0 — prepared 2026-11-29 (not yet published)
+## 0.11.0 — prepared 2026-12-01 (not yet published)
+
+Code layers in games. `schemaVersion` 15.
+
+### Added
+
+- **`schemaVersion` 15**: a code layer may carry `baked` (one PNG sheet of
+  pre-rendered frames: `image`, `frames`, `cols`, `rows`, `fps`,
+  `fingerprint`, `params`) and `bakeFps` (1 to 60, default 30). The `14:`
+  migration only sets the literal. A runtime at v14 refuses v15. Limits are in
+  `CODE_BAKE_LIMITS` (sheet at most 2048 pixels a side).
+- **Baked playback in all four adapters.** Pixi v8, Pixi v7, Three.js and
+  Phaser 4 draw a code layer's baked frame as a nearest-sampled quad
+  (`width * scale` by `height * scale`, centred on the emitter plus `offset`)
+  with the layer's blend, tint and opacity. No user code runs in the game.
+  Frame `k = floor(frac(t) * frames)` looping; a one-shot draws nothing after
+  its end. Core exports `bakedFrameIndex` and `frozenParams`.
+- **Live code (Pixi v8).** `attachLiveCode(effect, module)` in
+  `@particlr/runtime/code` takes the `.code.js` module the editor exports
+  beside the `.prt` (real functions keyed by layer id, never source text) and
+  sets a `live` hook on each matching code slot, so the layer reacts to
+  `setParam`. A missing, stale (fingerprint mismatch) or throwing layer falls
+  back to baked frames with one warning; a slow frame warns once against a
+  budget (`budgetMs`). Returns a handle with `warnings`, `liveLayerIds()` and
+  `detach()`.
+- `codeFingerprint(source)` (FNV-1a 32-bit, 8 hex chars) and
+  `codeParamReads(source)` in the format module.
+- Adapter warnings, once each: no baked frames, baked frames out of date with
+  the code, a baked layer reading a param that differs from its default, and
+  on Pixi v7, Three.js and Phaser a live hook that cannot play there yet.
+
+### Changed
+
+- The pixi7, three and phaser adapters no longer skip code layers: they play
+  baked frames. A code layer without `baked` is hidden with the "no baked
+  frames" warning (the `codeLayerSkippedWarning` export keeps its name).
+- Size budgets (each raise pending Ben's sign-off): core plus format 26.66 of
+  27 KB (was 26; 25.43 before this release), Three adapter 9.11 of 9.25 KB
+  (was 8.25; 8.14 before), Phaser adapter 10.36 of 10.5 KB (was 10; 9.48
+  before). The `code` subpath is 4.29 of 8 KB (3.26 before).
+
+## 0.10.0 — 2026-11-30
 
 Code layers. `schemaVersion` 14.
 
