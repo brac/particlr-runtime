@@ -504,7 +504,8 @@ with `slot.setBuffer(rgba)`; a live hook takes precedence over it.
 `Effect` also has a movable emitter for trails (`setEmitterPosition`),
 playback control (`timeScale`, `onDone`), a host-driven attractor
 (`setAttractor`), and per-instance parameters (`setParam`, `setColorParam`) —
-one `boom.prt`, many weapons. The full API is documented in the shipped
+one `boom.prt`, many weapons. `paramVersion` counts accepted `setParam` calls,
+so a custom renderer can tell when a cached frame is stale. The full API is documented in the shipped
 TypeScript types, and the `.prt` format's reference is the bundled JSON
 Schema: `import schema from "@particlr/runtime/particle.schema.json"`.
 
