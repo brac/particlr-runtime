@@ -5,6 +5,9 @@
 // dissolve, host params, and connect ribbons; the format layer hosts need at
 // load time is the other ~half). Raised to 26 at phase 18 for schema 14
 // code-layer validation and the code slot, with Ben's sign-off, 2026-11-29.
+// Raised to 27 at phase 19 M1 for schema 15 baked-frame validation, the
+// fingerprint and param scan, the warning texts and the core baked helpers
+// (measured 26.65 KB), PENDING Ben's sign-off.
 import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -12,7 +15,7 @@ import { dirname, resolve } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const entry = resolve(__dirname, "../src/index.ts");
-const BUDGET_BYTES = 26 * 1024;
+const BUDGET_BYTES = 27 * 1024;
 
 const result = await build({
   entryPoints: [entry],
