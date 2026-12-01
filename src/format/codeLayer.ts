@@ -37,6 +37,10 @@ export const CODE_BAKE_LIMITS = {
   maxImageChars: 8_388_608,
 } as const;
 
+/** Live code (`attachLiveCode`): default per-layer, per-frame draw budget in ms,
+ * the editor worker's budget. Over it warns once; the layer keeps drawing. */
+export const CODE_LIVE_BUDGET_MS = 4;
+
 /** FNV-1a 32-bit over the source's UTF-16 code units, as 8 lowercase hex chars.
  * Detects a stale bake; not a security measure (FORMAT_SPEC "Baked frames"). */
 export function codeFingerprint(source: string): string {
