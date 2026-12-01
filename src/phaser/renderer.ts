@@ -12,7 +12,15 @@ import type { Effect } from "../core/effect.js";
 import type { LayerSim } from "../core/layerSim.js";
 import type { Flipbook, ParticleDoc } from "../format/types.js";
 import { BUILTIN_TEXTURE_IDS, type BuiltinTextureId } from "../format/types.js";
-import { codeLayerSkippedWarning } from "../format/codeLayer.js";
+import {
+  codeFingerprint,
+  codeLayerFrozenParamWarning,
+  codeLayerLiveUnsupportedWarning,
+  codeLayerNoBakedWarning,
+  codeLayerStaleBakeWarning,
+} from "../format/codeLayer.js";
+import { bakedFrameIndex, frozenParams } from "../core/codeBaked.js";
+import type { CodeLayerSlot } from "../core/codeLayerSlot.js";
 import { phaserBlendIndex, type PhaserBlendRegistry } from "./blendModes.js";
 import {
   builtinKey,
@@ -47,6 +55,8 @@ interface FrameLike {
 export interface LayerTextureLike {
   key: string;
   get(name?: string | number): FrameLike;
+  /** Phaser's `Texture.setFilter`; optional so test doubles may omit it. */
+  setFilter?(mode: number): unknown;
 }
 interface TextureManagerLike extends PhaserTextureManagerLike {
   get(key: string): LayerTextureLike;
@@ -84,6 +94,26 @@ interface LayerView {
   texture: LayerTextureLike;
   /** null unless the layer carries a trail module. */
   trail: TrailView | null;
+}
+
+/**
+ * A baked code layer (schemaVersion 15): a `ParticlrLayer` GO whose `sim` is a
+ * one-particle stand-in at the GO origin, so the quad goes through the same
+ * `submitLayerQuads` path as particles. The buffers hold the quad: size =
+ * width*scale, frame = the sheet cell (`frameUV` handles Phaser's bottom-up v),
+ * rgba = tint and opacity; `view.frame` carries the sheet grid and the cell
+ * aspect. Phaser never runs live code.
+ */
+interface CodeView {
+  slot: CodeLayerSlot;
+  go: ParticlrLayer;
+  view: LayerView;
+  /** The stand-in sim: count 1 while a frame shows, else 0. */
+  sim: { count: number };
+  /** False while decoding or after a failed decode. */
+  ready: boolean;
+  warnedLive: boolean;
+  frozenWarned: Set<string>;
 }
 
 /**
@@ -304,6 +334,8 @@ export class PhaserParticleRenderer {
   private readonly scene: Phaser.Scene;
   private readonly tm: TextureManagerLike;
   private readonly views: LayerView[] = [];
+  /** Baked code layers, in document order. */
+  private readonly codes: CodeView[] = [];
   private readonly loadTexture: (dataUrl: string) => Promise<LayerTextureLike>;
   /** Render-node names claimed for dissolve layers, released on `destroy()`.
    * Phaser's RenderNodeManager cannot remove a node, so these are recycled
@@ -331,9 +363,11 @@ export class PhaserParticleRenderer {
     const pending: Promise<void>[] = [];
 
     for (const ls of effect.layers) {
-      // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
+      // Code layers (schemaVersion 15) play their baked frames; live code is
+      // Pixi v8 only, so a live hook warns in sync() and plays baked too.
       if (ls.kind === "code") {
-        this.warnings.push(codeLayerSkippedWarning(ls.layer.name));
+        const load = this.addCode(ls, webgl ? phaserBlendIndex(renderer, ls.layer.blend) : -1);
+        if (load) pending.push(load);
         continue;
       }
       const layer = ls.layer;
@@ -425,6 +459,7 @@ export class PhaserParticleRenderer {
   sync(): void {
     const ex = this.effect.emitterX;
     const ey = this.effect.emitterY;
+    for (const c of this.codes) this.syncCode(c, ex, ey);
     for (const view of this.views) {
       const ls = view.sim;
       // A world layer's particles already carry parent-frame coordinates, so
@@ -473,6 +508,7 @@ export class PhaserParticleRenderer {
     // (and a trail's geometry + scratch), which would otherwise stay reachable
     // from a destroyed renderer for as long as the host holds it.
     this.views.length = 0;
+    this.codes.length = 0;
     // Destroys the layer children with it. Textures are NEVER destroyed:
     // built-ins and decoded user sheets are shared page-lifetime cache entries
     // in the TextureManager (same stance as every other adapter).
@@ -484,6 +520,95 @@ export class PhaserParticleRenderer {
     // already-destroyed guard would not catch the second call and it would run
     // its whole teardown twice.
     if (!(this.gameObject as { isDestroyed?: boolean }).isDestroyed) this.gameObject.destroy();
+  }
+
+  // --- code layers ---------------------------------------------------------
+
+  /** Build a baked code layer's GO in document order (Container draws children
+   * in list order) and start its sheet decode. No baked frames: warn once and
+   * add nothing. `blend` is -1 off WebGL. */
+  private addCode(slot: CodeLayerSlot, blend: number): Promise<void> | null {
+    const layer = slot.layer;
+    const baked = layer.baked;
+    if (!baked) {
+      this.warnings.push(codeLayerNoBakedWarning(layer.name));
+      return null;
+    }
+    if (baked.fingerprint !== codeFingerprint(layer.source)) this.warnings.push(codeLayerStaleBakeWarning(layer.name));
+    const go = new ParticlrLayer(this.scene);
+    if (blend >= 0) go.setBlendMode(blend);
+    go.setVisible(false);
+    this.gameObject.add(go);
+    const z = new Float32Array(1);
+    // `layer` is the code layer itself, so `renderWebGL` honours `enabled`; its
+    // missing render/randomFlip take submit's extended body, which reads
+    // stretch 1, velAngle 0 and flip 0 from these buffers: the same quad.
+    const sim = { count: 0, pool: { x: z, y: z, rotation: z }, layer };
+    const buffers = makeRenderBuffers(1);
+    buffers.size[0] = layer.width * layer.scale;
+    const texture = this.builtin("circle-soft");
+    const view: LayerView = { go, sim: sim as unknown as LayerSim, buffers, frame: frameInfoFor(texture, null), texture, trail: null };
+    go.view = view;
+    const c: CodeView = { slot, go, view, sim, ready: false, warnedLive: false, frozenWarned: new Set() };
+    this.codes.push(c);
+    // Same decoder and TextureManager cache as user textures.
+    const cached = cachedUserTexture(this.tm, baked.image);
+    if (cached) {
+      this.applyBaked(c, cached);
+      return null;
+    }
+    return this.loadTexture(baked.image).then(
+      (tex) => {
+        if (!this.destroyed) this.applyBaked(c, tex);
+      },
+      () => {
+        this.warnings.push(`Code layer "${layer.name}": baked frames could not be decoded.`);
+      },
+    );
+  }
+
+  /** Bind the decoded sheet, sampled nearest. Set in place: a baked sheet's data
+   * URL belongs to its code layer, never to a particle texture. */
+  private applyBaked(c: CodeView, sheet: LayerTextureLike): void {
+    sheet.setFilter?.(Phaser.Textures.FilterMode.NEAREST);
+    c.view.texture = sheet;
+    c.view.frame = frameInfoFor(sheet, c.slot.layer.baked!);
+    c.ready = true;
+  }
+
+  /** Per-frame baked code layer: pick the cell for the effect's normalized time,
+   * hide on -1 or while decoding, and give the one-time warnings. */
+  private syncCode(c: CodeView, ex: number, ey: number): void {
+    const slot = c.slot;
+    const layer = slot.layer;
+    const baked = layer.baked!;
+    const fx = this.effect;
+    if (slot.live !== null && !c.warnedLive) {
+      c.warnedLive = true;
+      this.warnings.push(codeLayerLiveUnsupportedWarning(layer.name));
+    }
+    let k = -1;
+    if (layer.enabled) {
+      if (baked.params.length > 0) {
+        for (const p of frozenParams(fx, slot)) {
+          if (c.frozenWarned.has(p)) continue;
+          c.frozenWarned.add(p);
+          this.warnings.push(codeLayerFrozenParamWarning(layer.name, p));
+        }
+      }
+      if (c.ready) k = bakedFrameIndex(fx.normalizedTime(), baked.frames, fx.doc.looping);
+    }
+    const on = k >= 0;
+    c.sim.count = on ? 1 : 0;
+    c.go.setVisible(on);
+    c.go.setPosition(ex + layer.offset.x, ey + layer.offset.y);
+    const b = c.view.buffers;
+    const tm = slot.tintMul;
+    b.frame[0] = on ? k : 0;
+    b.r[0] = tm ? tm.r : 1;
+    b.g[0] = tm ? tm.g : 1;
+    b.b[0] = tm ? tm.b : 1;
+    b.a[0] = (slot.opacityMul ?? 1) * (tm ? tm.a : 1);
   }
 
   // --- textures ------------------------------------------------------------
@@ -550,7 +675,7 @@ export class PhaserParticleRenderer {
  * the flipbook grid, so a particle renders `size` px wide and `size * aspect`
  * px tall. A null flipbook means a 1x1 grid — the whole texture is the frame.
  */
-function frameInfoFor(texture: LayerTextureLike, fb: Flipbook | null): FrameInfo {
+function frameInfoFor(texture: LayerTextureLike, fb: Pick<Flipbook, "cols" | "rows"> | null): FrameInfo {
   const cols = fb ? fb.cols : 1;
   const rows = fb ? fb.rows : 1;
   const frame = texture.get();
