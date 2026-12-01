@@ -176,6 +176,9 @@ interface CodeView {
   liveHook: CodeLayerSlot["live"];
   liveT: number;
   liveSec: number;
+  /** Effect.paramVersion and slot seed of the cached live frame. */
+  liveParams: number;
+  liveSeed: number;
   liveBuf: Uint8ClampedArray | null;
   /** Sliced baked frames (row-major), null while decoding, failed, or absent. */
   baked: Texture[] | null;
@@ -507,6 +510,8 @@ export class PixiParticleRenderer {
       liveHook: null,
       liveT: NaN,
       liveSec: NaN,
+      liveParams: NaN,
+      liveSeed: NaN,
       liveBuf: null,
       baked: null,
       warnedNoBake: false,
@@ -561,13 +566,16 @@ export class PixiParticleRenderer {
 
     const live = slot.live;
     if (live !== null) {
-      // Render only when the hook or the clock moved (a paused effect re-shows
-      // the cached frame). A throwing draw clears slot.live and returns null.
+      // Render only when the hook, the clock, a param or the seed moved (a paused
+      // effect re-shows the cached frame). A throwing draw clears slot.live and
+      // returns null.
       const sec = fx.time;
-      if (live !== v.liveHook || t !== v.liveT || sec !== v.liveSec) {
+      if (live !== v.liveHook || t !== v.liveT || sec !== v.liveSec || fx.paramVersion !== v.liveParams || slot.seed !== v.liveSeed) {
         v.liveHook = live;
         v.liveT = t;
         v.liveSec = sec;
+        v.liveParams = fx.paramVersion;
+        v.liveSeed = slot.seed;
         v.liveBuf = live.render(t, sec);
         if (v.liveBuf !== null) {
           v.source.resource = v.liveBuf;

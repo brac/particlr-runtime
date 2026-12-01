@@ -169,6 +169,8 @@ export class Effect {
   // the tintParam binding the color one — so neither kind shadows the other.
   private readonly paramDefs: Map<string, ScalarParamDef>;
   private readonly paramValues: Map<string, number>;
+  /** Bumped by every accepted `setParam`; adapters key cached live code frames on it. */
+  paramVersion = 0;
   private readonly colorDefs: Map<string, ColorParamDef>;
   private readonly colorValues: Map<string, RGBAColor>;
   private readonly hasParams: boolean;
@@ -403,6 +405,7 @@ export class Effect {
     const def = this.paramDefs.get(name);
     if (def === undefined) return; // unknown name — silent no-op (D5)
     if (!Number.isFinite(value)) return; // non-finite — ignore the call (no-op)
+    this.paramVersion++;
     this.paramValues.set(name, value < def.min ? def.min : value > def.max ? def.max : value);
     this.pushParamMuls(); // event-driven: sims see the new value immediately (frame-live render knobs)
   }

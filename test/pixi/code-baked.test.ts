@@ -245,6 +245,53 @@ describe("PixiParticleRenderer: baked code layers (schema 15)", () => {
     r.destroy();
   });
 
+  it("with the clock stopped, setParam and reset(seed) re-render live on the next sync", async () => {
+    const { fx, r, ring } = setup();
+    await r.ready;
+    const s = r.viewForLayer(0) as Sprite;
+    attachLiveCode(fx, {
+      particlrCode: 1,
+      layers: {
+        ring: {
+          fingerprint: codeFingerprint(ring.layer.source),
+          // Painter coords are centred: (0, 0) is sheet pixel (6, 6) of the 12 x 12 ring.
+          // Pixel (6, 6) reads charge; pixel (7, 6) reads the seed's low bit.
+          draw: (p, _t, ctx) => {
+            p.set(0, 0, ctx.params.charge! > 2 ? 7 : 1);
+            p.set(1, 0, (ctx.seed & 1) === 1 ? 6 : 2);
+          },
+        },
+      },
+    });
+    stepTo(fx, 0.3);
+    fx.timeScale = 0;
+    r.sync();
+    const before = pixelAt(sampled(s), 12, 6, 6);
+    expect(before[3]).toBe(255);
+    fx.setParam("charge", 3);
+    fx.step(1 / 60); // clock frozen: t and seconds unchanged
+    r.sync();
+    expect(pixelAt(sampled(s), 12, 6, 6)).not.toEqual(before);
+
+    // reset(seed) at the same t: find a seed whose layer seed flips the low bit.
+    const seedBit = (): number => ring.seed & 1;
+    fx.reset(0);
+    r.sync();
+    const bit0 = seedBit();
+    const px0 = pixelAt(sampled(s), 12, 7, 6);
+    let seed = 1;
+    for (; seed < 64; seed++) {
+      fx.reset(seed);
+      if (seedBit() !== bit0) break;
+    }
+    fx.reset(0);
+    r.sync();
+    fx.reset(seed); // same t (0) as the cached frame
+    r.sync();
+    expect(pixelAt(sampled(s), 12, 7, 6)).not.toEqual(px0);
+    r.destroy();
+  });
+
   it("a sheet that fails to decode hides the layer and warns", async () => {
     const doc = loadBakedDoc();
     // Fresh cache keys: other tests already decoded the real sheets.
