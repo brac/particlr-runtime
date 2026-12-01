@@ -29,8 +29,20 @@ import { makeDoc, clone } from "./_helpers.js";
 const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures");
 const readText = (name: string) => readFileSync(resolve(fixtures, name), "utf8");
 
-// 1x1 transparent PNG; the validator never decodes the image, only its prefix.
+// 1x1 transparent PNG. The validator reads only the signature and IHDR size, so
+// docWith swaps this default for a header sized to the grid (pngHeader).
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/** A PNG data URL holding just the signature and an IHDR of `w x h` (RGBA, 8-bit). */
+const pngHeader = (w: number, h: number): string => {
+  const b = Buffer.alloc(33);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]).copy(b);
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  b[24] = 8;
+  b[25] = 6;
+  return "data:image/png;base64," + b.toString("base64");
+};
 
 const baked = (over: Partial<CodeLayerBaked> = {}): CodeLayerBaked => ({
   image: PNG,
@@ -57,8 +69,13 @@ const codeLayer = (over: Partial<CodeLayer> = {}): CodeLayer => ({
   ...over,
 });
 
-const docWith = (over: Partial<CodeLayer> = {}): ParticleDoc =>
-  makeDoc({ schemaVersion: 15, layers: [codeLayer(over)] } as Partial<ParticleDoc>);
+const docWith = (over: Partial<CodeLayer> = {}): ParticleDoc => {
+  const l = codeLayer(over);
+  const b = l.baked as unknown as Record<string, unknown> | undefined;
+  if (b !== null && typeof b === "object" && b.image === PNG && typeof b.cols === "number" && typeof b.rows === "number")
+    b.image = pngHeader(b.cols * l.width, b.rows * l.height);
+  return makeDoc({ schemaVersion: 15, layers: [l] } as Partial<ParticleDoc>);
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const issues = (doc: any) => {
@@ -189,7 +206,8 @@ describe("baked validation", () => {
   });
 
   it("rejects an image over maxImageChars and accepts one at the limit", () => {
-    const at = PNG + "A".repeat(CODE_BAKE_LIMITS.maxImageChars - PNG.length);
+    const img = pngHeader(8 * 16, 16);
+    const at = img + "A".repeat(CODE_BAKE_LIMITS.maxImageChars - img.length);
     expect(issues(docWith({ baked: baked({ image: at }) }))).toEqual([]);
     expect(codesAt(docWith({ baked: baked({ image: at + "A" }) }), "layers[0].baked.image")).toEqual(["code-baked"]);
   });
@@ -215,6 +233,21 @@ describe("baked validation", () => {
     // so only maxFrames can reject the second.
     expect(issues(docWith({ width: 1, height: 1, baked: baked({ frames: M, cols: 60, rows: M / 60 }) }))).toEqual([]);
     expect(codesAt(docWith({ width: 1, height: 1, baked: baked({ frames: M + 60, cols: 61, rows: 60 }) }), "layers[0].baked.frames")).toEqual(["code-baked"]);
+  });
+
+  it("rejects a sheet whose PNG size is not cols * width by rows * height", () => {
+    // Default grid: 8 x 1 cells of a 16 x 16 layer, so the sheet must be 128 x 16.
+    expect(issues(docWith({ baked: baked({ image: pngHeader(128, 16) }) }))).toEqual([]);
+    for (const [w, h] of [[127, 16], [128, 15], [129, 16], [128, 32], [1, 1], [16, 16]]) {
+      expect(codesAt(docWith({ baked: baked({ image: pngHeader(w!, h!) }) }), "layers[0].baked.image")).toEqual(["code-baked"]);
+    }
+  });
+
+  it("rejects an image whose bytes are not a PNG signature and IHDR", () => {
+    const notPng = "data:image/png;base64," + Buffer.from("GIF89a" + " ".repeat(30), "binary").toString("base64");
+    expect(codesAt(docWith({ baked: baked({ image: notPng }) }), "layers[0].baked.image")).toEqual(["code-baked"]);
+    expect(codesAt(docWith({ baked: baked({ image: "data:image/png;base64,AAAA" }) }), "layers[0].baked.image")).toEqual(["code-baked"]);
+    expect(codesAt(docWith({ baked: baked({ image: "data:image/png;base64,!!!!" + "A".repeat(40) }) }), "layers[0].baked.image")).toEqual(["code-baked"]);
   });
 
   it("uses the default size when width and height are absent", () => {

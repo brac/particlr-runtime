@@ -1068,8 +1068,8 @@ function checkBaked(ctx: Ctx, b: unknown, path: string, w: number, h: number): v
   const bad = (p: string, m: string): void => err(ctx, p, m, "code-baked");
   if (!isObject(b)) return bad(path, "baked must be an object");
   const { image, frames, cols, rows, fps, fingerprint, params } = b;
-  if (!isStr(image) || !/^data:image\/png;base64,/i.test(image) || image.length > B.maxImageChars)
-    bad(`${path}.image`, `image must be a PNG data URL of at most ${B.maxImageChars} characters`);
+  const imageOk = isStr(image) && /^data:image\/png;base64,/i.test(image) && image.length <= B.maxImageChars;
+  if (!imageOk) bad(`${path}.image`, `image must be a PNG data URL of at most ${B.maxImageChars} characters`);
   let ints = true;
   for (const [k, n] of [["frames", frames], ["cols", cols], ["rows", rows]] as const) {
     if (!isInt(n) || n < 1) {
@@ -1082,6 +1082,14 @@ function checkBaked(ctx: Ctx, b: unknown, path: string, w: number, h: number): v
     const f = frames as number, c = cols as number, r = rows as number;
     if (c * r < f || (r - 1) * c >= f) bad(path, "cols * rows must hold frames with no empty last row");
     if (c * w > B.maxSheet || r * h > B.maxSheet) bad(path, `sheet must be at most ${B.maxSheet} pixels on a side`);
+  }
+  if (imageOk) {
+    // Signature + IHDR (FORMAT_SPEC "Sheet layout"): 24 bytes, the first 32 base64 chars.
+    const d = decodeBase64((image as string).slice(22, 54));
+    if (d === null || d.length < 24 || String.fromCharCode(...d.subarray(0, 16)) !== "\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+      bad(`${path}.image`, "image bytes must start with a PNG signature and IHDR");
+    else if (ints && (new DataView(d.buffer).getUint32(16) !== (cols as number) * w || new DataView(d.buffer).getUint32(20) !== (rows as number) * h))
+      bad(`${path}.image`, "image must be cols * width by rows * height pixels");
   }
   if (!isNum(fps) || fps <= 0 || fps > B.maxFps) bad(`${path}.fps`, `fps must be a number in (0, ${B.maxFps}]`);
   if (!isStr(fingerprint) || !/^[0-9a-f]{8}$/.test(fingerprint)) bad(`${path}.fingerprint`, "fingerprint must be 8 lowercase hex characters");
