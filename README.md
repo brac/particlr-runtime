@@ -473,7 +473,11 @@ warn once that live code is Pixi v8 only for now.
 
 The generated file is a strict-mode ES module, so code that only works in sloppy
 mode (for example assigning to an undeclared variable) throws there and the layer
-plays baked. The hooks belong to one `Effect`: after you create a new `Effect`
+plays baked. It imports the drawing helpers (`noise`, `ease`, `lerp`, `mix`,
+`fit`, `cycle`, `stream`) from `@particlr/runtime/code`, as the editor provides
+them. The editor leaves out a layer whose code does not compile and says which;
+a layer whose top level throws in your game gets no draw, warns once and plays
+baked. The hooks belong to one `Effect`: after you create a new `Effect`
 (for a new instance or a reloaded document), call `attachLiveCode` on it again.
 `effect.reset()` keeps them. `detach()` removes them.
 
