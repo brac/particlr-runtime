@@ -34,7 +34,15 @@ import {
 import type { BlendMode, BuiltinTextureId, Flipbook, ParticleDoc } from "../format/types.js";
 import { BUILTIN_TEXTURE_IDS } from "../format/types.js";
 import { decodeBase64, IMAGE_DATA_URL_RE } from "../format/base64.js";
-import { codeLayerSkippedWarning } from "../format/codeLayer.js";
+import {
+  codeFingerprint,
+  codeLayerFrozenParamWarning,
+  codeLayerLiveUnsupportedWarning,
+  codeLayerNoBakedWarning,
+  codeLayerStaleBakeWarning,
+} from "../format/codeLayer.js";
+import { bakedFrameIndex, frozenParams } from "../core/codeBaked.js";
+import type { CodeLayerSlot } from "../core/codeLayerSlot.js";
 import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "../core/render.js";
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
@@ -144,7 +152,7 @@ function blendOf(b: BlendMode): BLEND_MODES {
 // against 7.4.3 Texture ctor). Each frame's `orig`/`uvs` come from its
 // Rectangle, so a particle wearing frame i sizes and samples exactly that cell.
 // (P4.1)
-function sliceFlipbook(sheet: Texture, fb: Flipbook): Texture[] {
+function sliceFlipbook(sheet: Texture, fb: Pick<Flipbook, "cols" | "rows">): Texture[] {
   const fw = sheet.width / fb.cols;
   const fh = sheet.height / fb.rows;
   const frames: Texture[] = [];
@@ -199,6 +207,17 @@ interface LayerView {
   dissolve: DissolveParticleContainer | null;
 }
 
+/** A baked code layer's view (schemaVersion 15): one Sprite wearing the selected
+ * sheet cell. v7 never runs live code; a layer without baked frames has no view. */
+interface CodeView {
+  slot: CodeLayerSlot;
+  sprite: Sprite;
+  /** Sliced sheet cells (row-major), null while decoding or after a failed decode. */
+  frames: Texture[] | null;
+  warnedLive: boolean;
+  frozenWarned: Set<string>;
+}
+
 export interface PixiParticleRendererOptions {
   /** Reserved for future use (e.g. building GPU RenderTextures). */
   renderer?: unknown;
@@ -226,6 +245,8 @@ export class PixiParticleRenderer {
   private readonly views: LayerView[] = [];
   /** The emitter layers, index-aligned with `views` (code layers are skipped). */
   private readonly sims: LayerSim[] = [];
+  /** Baked code layers, in document order. */
+  private readonly codeViews: CodeView[] = [];
   private readonly loadTexture: (dataUrl: string) => Promise<Texture>;
   private destroyed = false;
 
@@ -237,9 +258,11 @@ export class PixiParticleRenderer {
     const pending: Promise<void>[] = [];
 
     for (const ls of effect.layers) {
-      // Code layers (schemaVersion 14) are drawn only by the Pixi v8 adapter.
+      // Code layers (schemaVersion 15) play their baked frames; live code is
+      // Pixi v8 only, so a live hook warns in sync() and plays baked too.
       if (ls.kind === "code") {
-        this.warnings.push(codeLayerSkippedWarning(ls.layer.name));
+        const load = this.addCodeView(ls);
+        if (load !== null) pending.push(load);
         continue;
       }
       this.sims.push(ls);
@@ -367,6 +390,7 @@ export class PixiParticleRenderer {
     const layers = this.sims;
     const ex = this.effect.emitterX;
     const ey = this.effect.emitterY;
+    for (const v of this.codeViews) this.syncCode(v, ex, ey);
     for (let i = 0; i < this.views.length; i++) {
       const ls = layers[i]!;
       const view = this.views[i]!;
@@ -472,6 +496,98 @@ export class PixiParticleRenderer {
       }
       this.syncRenderList(view, count);
     }
+  }
+
+  /** Build a baked code layer's Sprite in document order and start its sheet
+   * decode. No baked frames: warn once and add nothing (nothing can ever show). */
+  private addCodeView(slot: CodeLayerSlot): Promise<void> | null {
+    const layer = slot.layer;
+    const baked = layer.baked;
+    if (!baked) {
+      this.warnings.push(codeLayerNoBakedWarning(layer.name));
+      return null;
+    }
+    if (baked.fingerprint !== codeFingerprint(layer.source)) {
+      this.warnings.push(codeLayerStaleBakeWarning(layer.name));
+    }
+    const sprite = new Sprite(Texture.EMPTY);
+    sprite.anchor.set(0.5, 0.5);
+    // Every cell is width x height, so the quad is w*scale by h*scale.
+    sprite.scale.set(layer.scale, layer.scale);
+    sprite.blendMode = blendOf(layer.blend);
+    sprite.renderable = false;
+    this.container.addChild(sprite);
+    const view: CodeView = { slot, sprite, frames: null, warnedLive: false, frozenWarned: new Set() };
+    this.codeViews.push(view);
+    // Same decoder and cache as user textures (and the host's `loadTexture`).
+    const cached = USER_TEXTURES.get(baked.image);
+    if (cached && !cached.destroyed) {
+      this.applyBaked(view, cached);
+      return null;
+    }
+    return this.loadBakedInto(view, baked.image);
+  }
+
+  private async loadBakedInto(view: CodeView, dataUrl: string): Promise<void> {
+    let tex: Texture;
+    try {
+      tex = await this.loadTexture(dataUrl);
+    } catch {
+      this.warnings.push(`Code layer "${view.slot.layer.name}": baked frames could not be decoded.`);
+      return;
+    }
+    USER_TEXTURES.set(dataUrl, tex);
+    if (this.destroyed || tex.destroyed) return;
+    this.applyBaked(view, tex);
+  }
+
+  /** Slice the decoded sheet into the layer's cells (row-major, top-left),
+   * sampled nearest. The sheet's base texture is set to nearest in place: a baked
+   * sheet's data URL belongs to its code layer, never to a particle texture. */
+  private applyBaked(view: CodeView, sheet: Texture): void {
+    sheet.baseTexture.setStyle(SCALE_MODES.NEAREST);
+    view.frames = sliceFlipbook(sheet, view.slot.layer.baked!);
+  }
+
+  /** Per-frame baked code layer: pick the cell for the effect's normalized time,
+   * hide on -1 or while decoding, and give the one-time warnings. */
+  private syncCode(v: CodeView, ex: number, ey: number): void {
+    const slot = v.slot;
+    const layer = slot.layer;
+    const baked = layer.baked!;
+    const fx = this.effect;
+    if (slot.live !== null && !v.warnedLive) {
+      v.warnedLive = true;
+      this.warnings.push(codeLayerLiveUnsupportedWarning(layer.name));
+    }
+    let tex: Texture | null = null;
+    if (layer.enabled) {
+      if (baked.params.length > 0) {
+        for (const p of frozenParams(fx, slot)) {
+          if (v.frozenWarned.has(p)) continue;
+          v.frozenWarned.add(p);
+          this.warnings.push(codeLayerFrozenParamWarning(layer.name, p));
+        }
+      }
+      if (v.frames !== null) {
+        const k = bakedFrameIndex(fx.normalizedTime(), baked.frames, fx.doc.looping);
+        if (k >= 0) tex = v.frames[k]!;
+      }
+    }
+    const s = v.sprite;
+    if (tex !== null && s.texture !== tex) s.texture = tex;
+    s.renderable = tex !== null;
+    s.position.set(ex + layer.offset.x, ey + layer.offset.y);
+    const tm = slot.tintMul;
+    let a = slot.opacityMul ?? 1;
+    if (tm !== null) {
+      const ch = (c: number) => Math.max(0, Math.min(255, Math.round(c * 255)));
+      s.tint = (ch(tm.r) << 16) | (ch(tm.g) << 8) | ch(tm.b);
+      a *= tm.a;
+    } else {
+      s.tint = 0xffffff;
+    }
+    s.alpha = Math.max(0, Math.min(1, a));
   }
 
   /**
