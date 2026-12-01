@@ -1077,6 +1077,7 @@ function checkBaked(ctx: Ctx, b: unknown, path: string, w: number, h: number): v
       ints = false;
     }
   }
+  if (ints && (frames as number) > B.maxFrames) bad(`${path}.frames`, `frames must be at most ${B.maxFrames}`);
   if (ints) {
     const f = frames as number, c = cols as number, r = rows as number;
     if (c * r < f || (r - 1) * c >= f) bad(path, "cols * rows must hold frames with no empty last row");

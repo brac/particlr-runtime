@@ -108,7 +108,7 @@ describe("v14 -> v15 migration (baked frames)", () => {
 
 describe("CODE_BAKE_LIMITS", () => {
   it("holds the spec values", () => {
-    expect(CODE_BAKE_LIMITS).toEqual({ maxSheet: 2048, defaultFps: 30, minFps: 1, maxFps: 60, maxImageChars: 8_388_608 });
+    expect(CODE_BAKE_LIMITS).toEqual({ maxSheet: 2048, defaultFps: 30, minFps: 1, maxFps: 60, maxImageChars: 8_388_608, maxFrames: 3600 });
   });
 });
 
@@ -207,6 +207,14 @@ describe("baked validation", () => {
     expect(issues(docWith({ baked: baked({ frames: 128, cols: 128, rows: 1 }) }))).toEqual([]);
     expect(codesAt(docWith({ baked: baked({ frames: 129, cols: 129, rows: 1 }) }), "layers[0].baked")).toEqual(["code-baked"]);
     expect(codesAt(docWith({ baked: baked({ frames: 129, cols: 1, rows: 129 }) }), "layers[0].baked")).toEqual(["code-baked"]);
+  });
+
+  it("rejects frames over maxFrames and accepts maxFrames (1x1 cells fit the sheet)", () => {
+    const M = CODE_BAKE_LIMITS.maxFrames;
+    // 1x1 cells: 60 x 60 = 3600 frames and 61 x 60 = 3660 both fit a 2048 sheet,
+    // so only maxFrames can reject the second.
+    expect(issues(docWith({ width: 1, height: 1, baked: baked({ frames: M, cols: 60, rows: M / 60 }) }))).toEqual([]);
+    expect(codesAt(docWith({ width: 1, height: 1, baked: baked({ frames: M + 60, cols: 61, rows: 60 }) }), "layers[0].baked.frames")).toEqual(["code-baked"]);
   });
 
   it("uses the default size when width and height are absent", () => {

@@ -35,6 +35,8 @@ export const CODE_BAKE_LIMITS = {
   minFps: 1,
   maxFps: 60,
   maxImageChars: 8_388_608,
+  /** 60 s (the editor's longest duration) at maxFps; under Phaser's Uint16 frame. */
+  maxFrames: 3600,
 } as const;
 
 /** Added to `t * frames` before the floor in `bakedFrameIndex`, so an exact
