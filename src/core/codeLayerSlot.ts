@@ -5,6 +5,13 @@
 // its index, its derived seed, and its renderer slot.
 import type { CodeLayer, RGBAColor } from "../format/types.js";
 
+/** Live code hook (schemaVersion 15), set by `attachLiveCode` from
+ * `@particlr/runtime/code`. Adapters call it; core never does. `null` from
+ * `render` means "fall back to baked for this frame". */
+export interface LiveHook {
+  render(t: number, seconds: number): Uint8ClampedArray | null;
+}
+
 export class CodeLayerSlot {
   readonly kind = "code" as const;
   readonly layer: CodeLayer;
@@ -19,6 +26,8 @@ export class CodeLayerSlot {
   tintMul: RGBAColor | null = null;
   /** Resolved `opacityParam` value or null; set by the Effect. */
   opacityMul: number | null = null;
+  /** Live code hook or null; `reset(seed)` keeps it. */
+  live: LiveHook | null = null;
 
   constructor(layer: CodeLayer, index: number, seed: number) {
     this.layer = layer;

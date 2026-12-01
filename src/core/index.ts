@@ -17,6 +17,7 @@ export { ParticlePool } from "./pool.js";
 export { TrailStore } from "./trails.js";
 export { LayerSim } from "./layerSim.js";
 export { CodeLayerSlot } from "./codeLayerSlot.js";
+export type { LiveHook } from "./codeLayerSlot.js";
 export { bakedFrameIndex, frozenParams } from "./codeBaked.js";
 export {
   computeTrailGeometry,
