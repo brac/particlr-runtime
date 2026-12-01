@@ -37,6 +37,10 @@ export const CODE_BAKE_LIMITS = {
   maxImageChars: 8_388_608,
 } as const;
 
+/** Added to `t * frames` before the floor in `bakedFrameIndex`, so an exact
+ * `k / frames` picks frame `k` despite float error (FORMAT_SPEC "Frame timing"). */
+export const CODE_BAKE_FRAME_EPSILON = 1e-9;
+
 /** Live code (`attachLiveCode`): default per-layer, per-frame draw budget in ms,
  * the editor worker's budget. Over it warns once; the layer keeps drawing. */
 export const CODE_LIVE_BUDGET_MS = 4;

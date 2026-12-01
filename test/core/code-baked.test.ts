@@ -52,6 +52,17 @@ describe("bakedFrameIndex", () => {
     }
   });
 
+  it("exact k/n lands on frame k despite float error (n = 22, 23, 26, 39, 43)", () => {
+    // floor((15 / 22) * 22) is 14 in doubles; the epsilon must absorb that.
+    for (const frames of [22, 23, 26, 39, 43]) {
+      for (let k = 0; k < frames; k++) {
+        expect(bakedFrameIndex(k / frames, frames, true)).toBe(k);
+        expect(bakedFrameIndex(k / frames, frames, false)).toBe(k);
+        expect(bakedFrameIndex(1 + k / frames, frames, true)).toBe(k);
+      }
+    }
+  });
+
   it("never returns an index outside [0, frames) or below -1", () => {
     for (let i = 0; i <= 400; i++) {
       const t = i / 97;
