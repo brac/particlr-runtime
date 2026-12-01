@@ -22,6 +22,13 @@ import { computeRenderState, makeRenderBuffers, type LayerRenderBuffers } from "
 import { computeTrailGeometry, computeConnectGeometry, makeTrailGeometryFor } from "../core/trailGeometry.js";
 import type { Effect } from "../core/effect.js";
 import type { CodeLayerSlot } from "../core/codeLayerSlot.js";
+import { bakedFrameIndex, frozenParams } from "../core/codeBaked.js";
+import {
+  codeFingerprint,
+  codeLayerFrozenParamWarning,
+  codeLayerNoBakedWarning,
+  codeLayerStaleBakeWarning,
+} from "../format/codeLayer.js";
 import { generateBuiltinTexture, type TextureData } from "./textures.js";
 import { makeTrailView, setTrailTexture, syncTrailView, type TrailView } from "./trailMesh.js";
 import { makeDissolveShader } from "./dissolveShader.js";
@@ -104,7 +111,7 @@ function blendOf(b: BlendMode): BLEND_MODES {
 // i/cols) to match core's linear frame index (core/render.ts flipbookFrame).
 // Each frame's `orig`/`uvs` come from its Rectangle, so a particle wearing
 // frame i sizes and samples exactly that cell. (P4.1)
-function sliceFlipbook(sheet: Texture, fb: Flipbook): Texture[] {
+function sliceFlipbook(sheet: Texture, fb: Pick<Flipbook, "cols" | "rows">): Texture[] {
   const fw = sheet.width / fb.cols;
   const fh = sheet.height / fb.rows;
   const frames: Texture[] = [];
@@ -155,13 +162,27 @@ interface LayerView {
   dissolveUniforms: UniformGroup | null;
 }
 
-/** A code layer's view (schemaVersion 14): one nearest-sampled Sprite over the
- * slot's RGBA buffer. `version` is the slot `bufferVersion` last uploaded. */
+/** A code layer's view: one nearest-sampled Sprite that wears, per frame, the
+ * live/host buffer texture or one baked sheet frame (schemaVersion 15). */
 interface CodeView {
   slot: CodeLayerSlot;
   sprite: Sprite;
+  /** Live and host frames upload here; `bufferTex` wraps it. */
   source: BufferImageSource;
+  bufferTex: Texture;
+  /** The slot `bufferVersion` last uploaded; -1 after a live upload replaced it. */
   version: number;
+  /** Live cache key (hook, t, seconds) and the buffer it returned. */
+  liveHook: CodeLayerSlot["live"];
+  liveT: number;
+  liveSec: number;
+  liveBuf: Uint8ClampedArray | null;
+  /** Sliced baked frames (row-major), null while decoding, failed, or absent. */
+  baked: Texture[] | null;
+  /** One-time warnings already given for this layer. */
+  warnedNoBake: boolean;
+  warnedStale: boolean;
+  frozenWarned: Set<string>;
 }
 
 export interface PixiParticleRendererOptions {
@@ -204,7 +225,8 @@ export class PixiParticleRenderer {
 
     for (const ls of effect.layers) {
       if (ls.kind === "code") {
-        this.addCodeView(ls);
+        const load = this.addCodeView(ls);
+        if (load !== null) pending.push(load);
         continue;
       }
       const layer = ls.layer;
@@ -451,8 +473,9 @@ export class PixiParticleRenderer {
     return this.roots[i];
   }
 
-  /** Build a code layer's Sprite (schemaVersion 14) and add it in document order. */
-  private addCodeView(slot: CodeLayerSlot): void {
+  /** Build a code layer's Sprite (schemaVersion 14) and add it in document order.
+   * Returns the baked sheet's decode (schemaVersion 15) when one must load. */
+  private addCodeView(slot: CodeLayerSlot): Promise<void> | null {
     const { width, height } = slot.layer;
     // Straight-alpha bytes like every other buffer this adapter uploads
     // (textureFromData), but sampled nearest so each cell stays a hard square.
@@ -463,31 +486,133 @@ export class PixiParticleRenderer {
       alphaMode: "premultiply-alpha-on-upload",
       scaleMode: "nearest",
     });
-    const sprite = new Sprite(new Texture({ source }));
+    const bufferTex = new Texture({ source });
+    const sprite = new Sprite(bufferTex);
     sprite.anchor.set(0.5);
-    sprite.scale.set(slot.layer.scale); // texture is width x height, so w*scale by h*scale
+    // Every texture it wears (buffer, or one baked cell) is width x height, so the
+    // quad is w*scale by h*scale.
+    sprite.scale.set(slot.layer.scale);
     sprite.blendMode = blendOf(slot.layer.blend);
     // `renderable`, not `visible`: the sprite is the layer root the host may hide
     // (editor solo), so the adapter must never write `visible` on it.
     sprite.renderable = false;
     this.container.addChild(sprite);
     this.roots.push(sprite);
-    this.views.push({ slot, sprite, source, version: 0 });
+    const view: CodeView = {
+      slot,
+      sprite,
+      source,
+      bufferTex,
+      version: 0,
+      liveHook: null,
+      liveT: NaN,
+      liveSec: NaN,
+      liveBuf: null,
+      baked: null,
+      warnedNoBake: false,
+      warnedStale: false,
+      frozenWarned: new Set(),
+    };
+    this.views.push(view);
+    const baked = slot.layer.baked;
+    if (!baked) return null;
+    // Same decoder and cache as user textures (and the host's `loadTexture`).
+    const cached = USER_TEXTURES.get(baked.image);
+    if (cached && !cached.destroyed) {
+      this.applyBaked(view, cached);
+      return null;
+    }
+    return this.loadBakedInto(view, baked.image);
   }
 
-  /** Per-frame code-layer update: re-upload only when the slot's frame changed. */
+  private async loadBakedInto(view: CodeView, dataUrl: string): Promise<void> {
+    let tex: Texture;
+    try {
+      tex = await this.loadTexture(dataUrl);
+    } catch {
+      this.warnings.push(`Code layer "${view.slot.layer.name}": baked frames could not be decoded.`);
+      return;
+    }
+    USER_TEXTURES.set(dataUrl, tex);
+    if (this.destroyed || tex.destroyed) return;
+    this.applyBaked(view, tex);
+  }
+
+  /** Slice a decoded sheet into the layer's cells (row-major from the top-left,
+   * FORMAT_SPEC "Baked frames"), sampled nearest like the buffer path. The sheet
+   * source is set to nearest in place: a baked sheet's data URL belongs to its
+   * code layer, so the shared cache entry is never a particle texture. */
+  private applyBaked(view: CodeView, sheet: Texture): void {
+    sheet.source.scaleMode = "nearest";
+    view.baked = sliceFlipbook(sheet, view.slot.layer.baked!);
+  }
+
+  /**
+   * Per-frame code-layer update. Precedence (FORMAT_SPEC "Baked frames"): live
+   * code (`slot.live`), then the host buffer (`setBuffer`), then the baked sheet,
+   * else hidden. A live `render` returning null plays baked for that frame.
+   */
   private syncCode(v: CodeView, ex: number, ey: number): void {
     const slot = v.slot;
     const layer = slot.layer;
-    if (v.version !== slot.bufferVersion) {
-      v.version = slot.bufferVersion;
-      if (slot.buffer !== null) {
+    const fx = this.effect;
+    const t = fx.normalizedTime();
+    let tex: Texture | null = null;
+
+    const live = slot.live;
+    if (live !== null) {
+      // Render only when the hook or the clock moved (a paused effect re-shows
+      // the cached frame). A throwing draw clears slot.live and returns null.
+      const sec = fx.time;
+      if (live !== v.liveHook || t !== v.liveT || sec !== v.liveSec) {
+        v.liveHook = live;
+        v.liveT = t;
+        v.liveSec = sec;
+        v.liveBuf = live.render(t, sec);
+        if (v.liveBuf !== null) {
+          v.source.resource = v.liveBuf;
+          v.source.update();
+          v.version = -1; // the host buffer must re-upload if it takes over
+        }
+      }
+      if (v.liveBuf !== null && slot.live !== null) tex = v.bufferTex;
+    } else if (slot.buffer !== null) {
+      if (v.version !== slot.bufferVersion) {
+        v.version = slot.bufferVersion;
         v.source.resource = slot.buffer;
         v.source.update();
+        v.liveHook = null; // a returning live hook must re-upload
+      }
+      tex = v.bufferTex;
+    }
+
+    const baked = layer.baked;
+    if (tex === null && layer.enabled) {
+      if (baked) {
+        if (!v.warnedStale && baked.fingerprint !== codeFingerprint(layer.source)) {
+          v.warnedStale = true;
+          this.warnings.push(codeLayerStaleBakeWarning(layer.name));
+        }
+        if (baked.params.length > 0) {
+          for (const p of frozenParams(fx, slot)) {
+            if (v.frozenWarned.has(p)) continue;
+            v.frozenWarned.add(p);
+            this.warnings.push(codeLayerFrozenParamWarning(layer.name, p));
+          }
+        }
+        if (v.baked !== null) {
+          const k = bakedFrameIndex(t, baked.frames, fx.doc.looping);
+          if (k >= 0) tex = v.baked[k]!;
+        }
+      } else if (slot.live === null && !v.warnedNoBake) {
+        v.warnedNoBake = true;
+        this.warnings.push(codeLayerNoBakedWarning(layer.name));
       }
     }
+
     const s = v.sprite;
-    s.renderable = layer.enabled && slot.buffer !== null;
+    if (tex !== null && s.texture !== tex) s.texture = tex;
+    s.renderable = layer.enabled && tex !== null;
     s.position.set(ex + layer.offset.x, ey + layer.offset.y);
     const tm = slot.tintMul;
     let a = slot.opacityMul ?? 1;
